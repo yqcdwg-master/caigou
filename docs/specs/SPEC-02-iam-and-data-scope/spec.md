@@ -3,7 +3,7 @@
 | 项目 | 内容 |
 | --- | --- |
 | Spec 编号 | SPEC-02 |
-| 状态 | VERIFYING（本地验收通过；远端 CI 首跑待核验） |
+| 状态 | DONE（本地验收与远端 CI 首跑均通过） |
 | 负责人 | 后端 + 前端 |
 | 目标完成日 | 待排期 |
 | 预计人日 | 9.5，必须小于等于 10 |
@@ -1188,7 +1188,10 @@ seed_dev #2: organizations=2 organizations_created=0 departments=3 departments_c
 ### 14.5 CI 与遗留
 
 - `.github/workflows/backend.yml` 已加入 CI 专用 `local` 认证配置和迁移/种子双跑幂等门禁；前端 workflow 保持 lint/typecheck/test/build。
-- **远端 GitHub Actions 尚未运行，待推送后由开发经理补录首跑记录，不得声称已通过。**
+- 远端 GitHub Actions 首跑已通过：
+  - commit `e157b47`；后端 `backend / quality-and-migrations` run [48949869416](https://github.com/yqcdwg-master/caigou/actions/runs/48949869416)，`50s`，成功。
+  - 同一 commit 前端 `frontend / lint-typecheck-test-build` run [48949869471](https://github.com/yqcdwg-master/caigou/actions/runs/48949869471)，`38s`，成功。
+  - 两条运行均包含 Node.js 20 action 弃用提示，不阻塞本 Spec；后续升级 action 版本时处理。
 - 遗留事项：生产 OIDC 参数与 opaque access token 适配、IAM 管理写接口、`CATEGORY`/`ASSIGNED` 范围、审计查询（SPEC-04）。
 
 ## 15. 技术选型与理由

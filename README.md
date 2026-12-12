@@ -71,7 +71,7 @@ pnpm test
 pnpm build
 ```
 
-当前本地结果：后端 `138 passed`，前端 `17 files / 104 tests`。CI 还包含迁移升级/回退、`bootstrap_iam` 与 `seed_dev` 双跑幂等门禁。
+当前本地结果：后端 `138 passed`，前端 `17 files / 104 tests`。CI 还包含迁移升级/回退、`bootstrap_iam` 与 `seed_dev` 双跑幂等门禁；2026-12-12 远端首跑已通过（后端 run `48949869416`、前端 run `48949869471`）。
 
 - 后端细节：[`backend/README.md`](backend/README.md)
 - 前端细节：[`frontend/README.md`](frontend/README.md)
@@ -82,4 +82,3 @@ pnpm build
 - 生产 OIDC/SSO 参数未接入；Dex 仅用于本地开发。
 - IAM 用户/角色写接口未实现，仅预留 `iam_user:manage`、`iam_role:manage` 权限码。
 - `CATEGORY`、`ASSIGNED` 数据范围、审计查询、业务模块均未实现。
-- 远端 GitHub Actions 首次运行记录待推送后补录。
