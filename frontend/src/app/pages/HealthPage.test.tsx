@@ -1,4 +1,3 @@
-import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -22,21 +21,6 @@ function renderHealthPage() {
 }
 
 beforeAll(() => {
-  if (typeof window.matchMedia !== 'function') {
-    Object.defineProperty(window, 'matchMedia', {
-      writable: true,
-      value: (query: string) => ({
-        matches: false,
-        media: query,
-        onchange: null,
-        addListener: () => {},
-        removeListener: () => {},
-        addEventListener: () => {},
-        removeEventListener: () => {},
-        dispatchEvent: () => false,
-      }),
-    });
-  }
   vi.stubEnv('VITE_API_BASE_URL', 'http://localhost:5173/api/v1');
   server.listen({ onUnhandledRequest: 'error' });
   // jsdom 的 AbortSignal 与 Node fetch 不兼容；MSW 已拦截请求，集成测试中忽略 signal。
