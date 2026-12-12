@@ -9,11 +9,25 @@ from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict
 from pydantic.alias_generators import to_camel
 
-from caigou.api.auth import get_current_principal, get_iam_repository
+from caigou.api.auth import (
+    build_security_audit_event,
+    get_current_principal,
+    get_iam_repository,
+    get_security_audit_sink,
+)
 from caigou.api.errors import ApiError
 from caigou.platform.iam.permissions import IAM_USER_READ
 from caigou.platform.iam.principal import Principal
 from caigou.platform.iam.repository import IamRepository, UserListQuery
+from caigou.platform.iam.security_audit import (
+    ACTION_ACTION_DENIED,
+    ACTION_SCOPE_DENIED,
+    REASON_CLIENT_SCOPE_OVERRIDE,
+    REASON_MISSING_PERMISSION,
+    REASON_OUT_OF_SCOPE,
+    SecurityAuditSink,
+    record_security_audit,
+)
 from caigou.platform.iam.service import (
     AssignmentView,
     ResourceNotFoundError,
@@ -37,12 +51,24 @@ _SORT_DIRECTIONS = frozenset({"asc", "desc"})
 _SCOPE_OVERRIDE_PARAMS = ("orgId", "deptId")
 
 
-def get_iam_user_reader(
+async def get_iam_user_reader(
+    request: Request,
     principal: Annotated[Principal, Depends(get_current_principal)],
+    sink: Annotated[SecurityAuditSink, Depends(get_security_audit_sink)],
 ) -> Principal:
     """要求动作权限 ``iam_user:read``；不以角色名推断权限。"""
 
     if IAM_USER_READ not in principal.permissions:
+        await record_security_audit(
+            sink,
+            build_security_audit_event(
+                request,
+                action=ACTION_ACTION_DENIED,
+                reason=REASON_MISSING_PERMISSION,
+                actor_id=principal.user_id,
+                aggregate_id=principal.user_id,
+            ),
+        )
         raise ApiError(
             status_code=403,
             code="ACCESS_DENIED",
@@ -52,13 +78,28 @@ def get_iam_user_reader(
     return principal
 
 
-def reject_scope_overrides(request: Request) -> None:
+async def reject_scope_overrides(
+    request: Request,
+    principal: Annotated[Principal, Depends(get_current_principal)],
+    sink: Annotated[SecurityAuditSink, Depends(get_security_audit_sink)],
+) -> None:
     """识别显式范围覆盖参数；出现即拒绝，即使值为空。"""
 
     present = [
         name for name in _SCOPE_OVERRIDE_PARAMS if name in request.query_params
     ]
     if present:
+        await record_security_audit(
+            sink,
+            build_security_audit_event(
+                request,
+                action=ACTION_SCOPE_DENIED,
+                reason=REASON_CLIENT_SCOPE_OVERRIDE,
+                actor_id=principal.user_id,
+                aggregate_id=principal.user_id,
+                after_json={"params": present},
+            ),
+        )
         raise ApiError(
             status_code=403,
             code="DATA_SCOPE_DENIED",
@@ -232,12 +273,26 @@ async def read_iam_users(
 )
 async def read_iam_user(
     user_id: UUID,
+    request: Request,
     principal: Annotated[Principal, Depends(get_iam_user_reader)],
     repository: Annotated[IamRepository, Depends(get_iam_repository)],
+    sink: Annotated[SecurityAuditSink, Depends(get_security_audit_sink)],
 ) -> UserDetailResponse:
     try:
         view = await get_user_detail(repository, principal, user_id)
     except ResourceNotFoundError as exc:
+        # 仅“对象存在但越权”写审计；不存在保持静默，响应两者完全一致。
+        if exc.out_of_scope:
+            await record_security_audit(
+                sink,
+                build_security_audit_event(
+                    request,
+                    action=ACTION_SCOPE_DENIED,
+                    reason=REASON_OUT_OF_SCOPE,
+                    actor_id=principal.user_id,
+                    aggregate_id=user_id,
+                ),
+            )
         raise ApiError(
             status_code=404,
             code="RESOURCE_NOT_FOUND",

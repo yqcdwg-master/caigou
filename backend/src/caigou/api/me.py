@@ -5,14 +5,28 @@ from __future__ import annotations
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict
 from pydantic.alias_generators import to_camel
 
-from caigou.api.auth import get_current_principal, get_iam_repository
+from caigou.api.auth import (
+    build_security_audit_event,
+    get_current_principal,
+    get_iam_repository,
+    get_security_audit_sink,
+)
 from caigou.api.errors import ApiError
 from caigou.platform.iam.principal import Principal
 from caigou.platform.iam.repository import IamRepository
+from caigou.platform.iam.security_audit import (
+    ACTION_USER_DISABLED,
+    ACTION_USER_NOT_PROVISIONED,
+    NIL_UUID,
+    REASON_USER_DISABLED,
+    REASON_USER_NOT_PROVISIONED,
+    SecurityAuditSink,
+    record_security_audit,
+)
 from caigou.platform.iam.service import (
     DepartmentView,
     MeView,
@@ -120,12 +134,24 @@ class MeResponse(CamelModel):
 
 @router.get("/me", response_model=MeResponse, response_model_by_alias=True)
 async def read_me(
+    request: Request,
     principal: Annotated[Principal, Depends(get_current_principal)],
     repository: Annotated[IamRepository, Depends(get_iam_repository)],
+    sink: Annotated[SecurityAuditSink, Depends(get_security_audit_sink)],
 ) -> MeResponse:
     try:
         view = await build_me(repository, principal)
     except UserDisabledError as exc:
+        await record_security_audit(
+            sink,
+            build_security_audit_event(
+                request,
+                action=ACTION_USER_DISABLED,
+                reason=REASON_USER_DISABLED,
+                actor_id=exc.user_id,
+                aggregate_id=exc.user_id,
+            ),
+        )
         raise ApiError(
             status_code=403,
             code="USER_DISABLED",
@@ -133,6 +159,16 @@ async def read_me(
             detail="当前账号不可用，请联系管理员。",
         ) from exc
     except UserNotProvisionedError as exc:
+        await record_security_audit(
+            sink,
+            build_security_audit_event(
+                request,
+                action=ACTION_USER_NOT_PROVISIONED,
+                reason=REASON_USER_NOT_PROVISIONED,
+                actor_id=NIL_UUID,
+                aggregate_id=NIL_UUID,
+            ),
+        )
         raise ApiError(
             status_code=403,
             code="USER_NOT_PROVISIONED",

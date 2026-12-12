@@ -26,10 +26,16 @@ class IamServiceError(Exception):
 
 
 class ResourceNotFoundError(IamServiceError):
-    """目标对象不存在或超出调用者数据范围，响应必须统一为不可感知。"""
+    """目标对象不存在或超出调用者数据范围，响应必须统一为不可感知。
 
-    def __init__(self) -> None:
+    ``out_of_scope`` 仅用于内部审计判定，绝不进入响应；对象不存在时为
+    ``False``，避免把不存在误记为越权尝试。
+    """
+
+    def __init__(self, *, out_of_scope: bool = False) -> None:
         super().__init__("RESOURCE_NOT_FOUND")
+        self.out_of_scope = out_of_scope
+
 
 class UserNotProvisionedError(IamServiceError):
     """令牌有效，但系统内没有对应的 ``iam.app_user``。"""
@@ -309,10 +315,13 @@ async def get_user_detail(
     """返回用户详情；不存在或越范围统一抛 :class:`ResourceNotFoundError`。"""
 
     if not await repository.user_in_scope(principal, user_id):
-        raise ResourceNotFoundError()
+        # 统一再查一次存在性：越权与对象不存在都执行相同的两次查询，
+        # 避免通过耗时差异枚举对象是否存在；仅存在且越权才记为越权审计。
+        exists = await repository.get_user_by_id(user_id) is not None
+        raise ResourceNotFoundError(out_of_scope=exists)
     user = await repository.get_user_by_id(user_id)
     if user is None:
-        raise ResourceNotFoundError()
+        raise ResourceNotFoundError(out_of_scope=False)
 
     assignments = _effective(await repository.list_assignments(user_id))
     assignment_views = sorted(

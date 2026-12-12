@@ -99,6 +99,8 @@ class Settings(BaseSettings):
     oidc_algorithms: list[str] = Field(default_factory=lambda: ["RS256"])
     jwks_cache_ttl_seconds: int = 300
     auth_clock_skew_seconds: int = 60
+    # 可信反向代理层数；0 表示直接使用连接地址，>0 时按 X-Forwarded-For 回退。
+    trusted_proxy_count: int = 0
     local_jwt_secret: str = ""
 
     @property
@@ -138,6 +140,8 @@ class Settings(BaseSettings):
             raise AuthConfigurationError("CAIGOU_JWKS_CACHE_TTL_SECONDS 必须大于 0")
         if self.auth_clock_skew_seconds < 0:
             raise AuthConfigurationError("CAIGOU_AUTH_CLOCK_SKEW_SECONDS 不能为负数")
+        if self.trusted_proxy_count < 0:
+            raise AuthConfigurationError("CAIGOU_TRUSTED_PROXY_COUNT 不能为负数")
 
         if environment in PRODUCTION_ENVIRONMENTS:
             self._validate_production(provider)

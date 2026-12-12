@@ -11,7 +11,11 @@ import jwt
 import pytest
 from fastapi.testclient import TestClient
 
-from caigou.api.auth import get_auth_provider, get_iam_repository
+from caigou.api.auth import (
+    get_auth_provider,
+    get_iam_repository,
+    get_security_audit_sink,
+)
 from caigou.main import app
 from caigou.platform.iam.principal import Principal
 from caigou.platform.iam.providers.local import LocalAuthProvider
@@ -23,6 +27,7 @@ from caigou.platform.iam.repository import (
     UserSummaryRow,
 )
 from caigou.platform.iam.scope import ALL_AUDIT, DEPT, ORG, SELF
+from caigou.platform.iam.security_audit import SecurityAuditEvent
 
 
 TEST_SECRET = "unit-test-local-jwt-key-0123456789abcdef"
@@ -199,6 +204,13 @@ class FakeIamRepository:
 
     async def user_in_scope(self, principal: Principal, user_id: uuid.UUID) -> bool:
         return any(user.id == user_id for user in self._visible_users(principal))
+
+    def set_user_status(self, subject: str, status: str) -> None:
+        for user in self._users:
+            if user.subject == subject:
+                user.status = status
+                return
+        raise AssertionError(f"unknown subject: {subject}")
 
 
 ADMIN_PERMISSIONS = frozenset(
@@ -400,30 +412,63 @@ def make_token() -> Callable[..., str]:
         audience: str = TEST_AUDIENCE,
         expires_in: int = 3600,
         secret: str = TEST_SECRET,
+        extra_claims: dict[str, Any] | None = None,
     ) -> str:
         now = int(time.time())
-        claims = {
+        claims: dict[str, Any] = {
             "sub": subject,
             "iss": issuer,
             "aud": audience,
             "iat": now,
             "exp": now + expires_in,
         }
+        if extra_claims:
+            claims.update(extra_claims)
         return jwt.encode(claims, secret, algorithm="HS256")
 
     return _make
+
+
+class RecordingSecurityAuditSink:
+    """API 测试用内存审计目标，避免依赖真实数据库。"""
+
+    def __init__(self) -> None:
+        self.events: list[SecurityAuditEvent] = []
+
+    async def write(self, event: SecurityAuditEvent) -> None:
+        self.events.append(event)
+
+
+class FailingSecurityAuditSink:
+    """模拟审计存储不可用；用于验证原错误响应不被改变。"""
+
+    async def write(self, event: SecurityAuditEvent) -> None:
+        raise RuntimeError("audit store unavailable")
+
+
+@pytest.fixture
+def audit_sink() -> RecordingSecurityAuditSink:
+    return RecordingSecurityAuditSink()
+
+
+@pytest.fixture
+def failing_audit_sink() -> FailingSecurityAuditSink:
+    return FailingSecurityAuditSink()
 
 
 @pytest.fixture
 def api_client(
     repository: FakeIamRepository,
     auth_provider: LocalAuthProvider,
+    audit_sink: RecordingSecurityAuditSink,
 ) -> Iterator[TestClient]:
     app.dependency_overrides[get_auth_provider] = lambda: auth_provider
     app.dependency_overrides[get_iam_repository] = lambda: repository
+    app.dependency_overrides[get_security_audit_sink] = lambda: audit_sink
     try:
         with TestClient(app) as client:
             yield client
     finally:
         app.dependency_overrides.pop(get_auth_provider, None)
         app.dependency_overrides.pop(get_iam_repository, None)
+        app.dependency_overrides.pop(get_security_audit_sink, None)

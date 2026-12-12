@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import logging
+import uuid
 from typing import Annotated
 
 from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from caigou.api.errors import ApiError
-from caigou.core.config import AuthConfigurationError
+from caigou.core.config import AuthConfigurationError, get_settings
 from caigou.db.session import get_session
 from caigou.platform.iam.auth import (
     BEARER_TOKEN_MAX_LENGTH,
@@ -20,6 +21,18 @@ from caigou.platform.iam.auth import (
 )
 from caigou.platform.iam.principal import Principal
 from caigou.platform.iam.repository import IamRepository
+from caigou.platform.iam.security_audit import (
+    ACTION_USER_DISABLED,
+    ACTION_USER_NOT_PROVISIONED,
+    NIL_UUID,
+    REASON_USER_DISABLED,
+    REASON_USER_NOT_PROVISIONED,
+    DatabaseSecurityAuditSink,
+    SecurityAuditEvent,
+    SecurityAuditSink,
+    record_security_audit,
+    resolve_client_ip,
+)
 from caigou.platform.iam.service import (
     UserDisabledError,
     UserNotProvisionedError,
@@ -30,6 +43,43 @@ from caigou.platform.iam.service import (
 logger = logging.getLogger("caigou.security")
 
 
+def request_client_ip(request: Request) -> str | None:
+    """按可信代理配置解析客户端 IP；默认取直连地址。"""
+
+    return resolve_client_ip(
+        direct_ip=request.client.host if request.client else None,
+        forwarded_for=request.headers.get("X-Forwarded-For"),
+        trusted_proxy_count=get_settings().trusted_proxy_count,
+    )
+
+
+def request_trace_id(request: Request) -> str:
+    return getattr(request.state, "trace_id", "")
+
+
+def build_security_audit_event(
+    request: Request,
+    *,
+    action: str,
+    reason: str,
+    actor_id: uuid.UUID | None,
+    aggregate_id: uuid.UUID,
+    after_json: dict[str, object] | None = None,
+) -> SecurityAuditEvent:
+    """从请求上下文构造审计事件，只携带必要的非敏感字段。"""
+
+    return SecurityAuditEvent(
+        action=action,
+        reason=reason,
+        actor_id=actor_id,
+        aggregate_id=aggregate_id,
+        trace_id=request_trace_id(request),
+        path=request.url.path,
+        ip_address=request_client_ip(request),
+        after_json=after_json,
+    )
+
+
 def _log_security_event(
     request: Request,
     *,
@@ -37,7 +87,7 @@ def _log_security_event(
     reason: str,
     provider: str,
 ) -> None:
-    trace_id = getattr(request.state, "trace_id", "")
+    trace_id = request_trace_id(request)
     logger.warning(
         "security_event",
         extra={
@@ -46,10 +96,16 @@ def _log_security_event(
             "requestId": request.headers.get("X-Request-Id", trace_id),
             "reason": reason,
             "path": request.url.path,
-            "ip": request.client.host if request.client else "",
+            "ip": request_client_ip(request) or "",
             "provider": provider,
         },
     )
+
+
+def get_security_audit_sink(request: Request) -> SecurityAuditSink:
+    """返回审计写入目标；测试通过 dependency_overrides 注入内存实现。"""
+
+    return DatabaseSecurityAuditSink()
 
 
 def get_auth_provider(request: Request) -> AuthProvider:
@@ -130,6 +186,7 @@ async def get_current_principal(
     request: Request,
     provider: Annotated[AuthProvider, Depends(get_auth_provider)],
     repository: Annotated[IamRepository, Depends(get_iam_repository)],
+    sink: Annotated[SecurityAuditSink, Depends(get_security_audit_sink)],
 ) -> Principal:
     token = read_bearer_token(request)
     try:
@@ -182,6 +239,16 @@ async def get_current_principal(
             detail="请稍后重试。",
         ) from exc
     except UserDisabledError as exc:
+        await record_security_audit(
+            sink,
+            build_security_audit_event(
+                request,
+                action=ACTION_USER_DISABLED,
+                reason=REASON_USER_DISABLED,
+                actor_id=exc.user_id,
+                aggregate_id=exc.user_id,
+            ),
+        )
         _log_security_event(
             request,
             event="AUTH_USER_DISABLED",
@@ -195,6 +262,16 @@ async def get_current_principal(
             detail="当前账号不可用，请联系管理员。",
         ) from exc
     except UserNotProvisionedError as exc:
+        await record_security_audit(
+            sink,
+            build_security_audit_event(
+                request,
+                action=ACTION_USER_NOT_PROVISIONED,
+                reason=REASON_USER_NOT_PROVISIONED,
+                actor_id=NIL_UUID,
+                aggregate_id=NIL_UUID,
+            ),
+        )
         _log_security_event(
             request,
             event="AUTH_USER_NOT_PROVISIONED",

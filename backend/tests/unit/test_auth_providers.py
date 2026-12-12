@@ -23,6 +23,7 @@ from caigou.platform.iam.auth import (
 from caigou.platform.iam.providers.dex import DexAuthProvider
 from caigou.platform.iam.providers.local import LocalAuthProvider
 from caigou.platform.iam.providers.oidc import OidcAuthProvider
+from caigou.platform.iam.security_audit import resolve_client_ip
 
 
 ISSUER = "https://issuer.test"
@@ -506,3 +507,50 @@ def test_oidc_requires_explicit_token_kind() -> None:
 
     with pytest.raises(AuthConfigurationError):
         settings.validate_auth_settings()
+
+
+def test_resolve_client_ip_defaults_to_direct_address() -> None:
+    assert (
+        resolve_client_ip(
+            direct_ip="198.51.100.10",
+            forwarded_for="203.0.113.9",
+            trusted_proxy_count=0,
+        )
+        == "198.51.100.10"
+    )
+
+
+def test_resolve_client_ip_uses_trusted_proxy_chain() -> None:
+    forwarded = "203.0.113.7, 10.0.0.9"
+    assert (
+        resolve_client_ip(
+            direct_ip="10.0.0.1", forwarded_for=forwarded, trusted_proxy_count=1
+        )
+        == "10.0.0.9"
+    )
+    assert (
+        resolve_client_ip(
+            direct_ip="10.0.0.1", forwarded_for=forwarded, trusted_proxy_count=2
+        )
+        == "203.0.113.7"
+    )
+
+
+def test_resolve_client_ip_falls_back_when_chain_too_short() -> None:
+    assert (
+        resolve_client_ip(
+            direct_ip="10.0.0.1",
+            forwarded_for="203.0.113.7",
+            trusted_proxy_count=3,
+        )
+        == "10.0.0.1"
+    )
+
+
+def test_resolve_client_ip_handles_missing_values() -> None:
+    assert (
+        resolve_client_ip(
+            direct_ip=None, forwarded_for=None, trusted_proxy_count=0
+        )
+        is None
+    )
