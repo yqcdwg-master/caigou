@@ -3,9 +3,9 @@
 | 项目 | 内容 |
 | --- | --- |
 | 任务号 | `SPEC-03-01` |
-| Revision | 9 |
+| Revision | 10 |
 | Spec | `SPEC-03-base-data-and-suppliers` |
-| 阶段 | 发布准备（release，前端测试稳定性返工后复测） |
+| 阶段 | 发布准备（release，前端测试稳定性返工复测；提交状态校正） |
 | 角色 | QA（受开发经理管理） |
 | 日期 | 2026-12-13 |
 | 发布模式 | **dry-run**（本轮固定，不触发真实生产部署） |
@@ -26,10 +26,10 @@
 | 7 | 迁移往返 | 空库/测试库 `upgrade head` → `downgrade 20261212_0002` → `upgrade head` 可执行 | dry-run 通过 |
 | 8 | 权限引导 | `bootstrap_iam` 合并 SPEC-03 六项权限与角色授权，角色权限数 13→19，幂等 | dry-run：`role_permissions=19 created=19`，重跑 created=0 |
 | 9 | 种子安全 | `seed_base_data` 幂等，且 `prod`/`production` 拒绝执行 | dry-run：二次 created=0；production 返回码 2 并拒绝 |
-| 10 | 变更路径 | PR 仅含允许路径，不含密钥、生产配置、`.env`、`.agent-bridge/`、无关改动 | 本次修复仅改 `frontend/src/app/pages/FxRatesPage.test.tsx`；合并前仍需经理确认 |
+| 10 | 变更路径 | PR 仅含允许路径，不含密钥、生产配置、`.env`、`.agent-bridge/`、无关改动 | 此次修复已随 `a91e483` 发布，测试代码改动仅 `frontend/src/app/pages/FxRatesPage.test.tsx`；合并前仍需经理确认 |
 | 11 | 审批绑定 | `approvals.toml` 的 `commit_sha` 等于 manifest `head_sha`（代码提交 `H1`），且允许 PR head 为 `H1` 或紧邻的纯元数据提交 `H2` | 待经理重新执行 `run-release-check` |
 | 12 | 必需检查 | `backend`、`frontend`、`agent-bridge`、`delivery-gate` 全部通过 | 待重新推送后的 CI |
-| 13 | 工作区干净 | 无生产代码/测试未提交改动；`manifest.toml` 元数据变更来源经经理确认 | 存在本次测试修复改动 `FxRatesPage.test.tsx`（待经理安排提交）；`manifest.toml` 元数据变更非 QA 写入 |
+| 13 | 工作区干净 | 无生产代码/测试工作区改动；`manifest.toml` 元数据变更来源经经理确认 | 测试修复已随 `a91e483` 发布；发布后工作区干净，仅剩 bridge 编排对 `manifest.toml` 的元数据改动（非 QA 写入） |
 | 14 | 发布模式 | `release_mode = "dry-run"` | 符合 |
 
 ## 2. Dry-run 步骤
@@ -150,3 +150,10 @@
 ### 5.2 发布模式声明
 
 本轮 `release_mode` 仍为 **`dry-run`**。上述修复、复测与建议均未触发任何真实生产部署、生产库迁移或真实回滚；生产操作需用户另行明确授权。
+
+### 5.3 Revision 10 提交状态校正
+
+- 本节仅校正 revision 9 发布清单中关于测试修复提交状态的过期表述，并补充提交证据；未重新运行测试、未修改测试或生产代码，门禁数字沿用 revision 9（前端 26 文件/156 用例、`FxRatesPage` 单文件连续 5 次各 4/4）。
+- 测试修复已由经理发布为 `a91e48370d2a46f2676aeea86708b2099e45d09d`（`test(base): stabilize FX rate select interaction`），`git show --stat a91e483` 显示仅修改 `frontend/src/app/pages/FxRatesPage.test.tsx`、`docs/delivery/SPEC-03-01/test-report.md`、`docs/delivery/SPEC-03-01/release.md`、`docs/delivery/SPEC-03-01/manifest.toml`（4 文件、+102/-17）。
+- 发布后工作区干净，仅剩 bridge 编排对 `manifest.toml` 的元数据改动（非 QA 写入）；无生产代码或测试代码的工作区改动。
+- **测试结论仍为通过（PASS）**；`release` 审批已失效，**待用户重新 `批准上线`** 后由经理重新执行 `run-release-check`；`release_mode` 仍为 `dry-run`。

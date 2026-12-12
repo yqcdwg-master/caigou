@@ -3,9 +3,9 @@
 | 项目 | 内容 |
 | --- | --- |
 | 任务号 | `SPEC-03-01` |
-| Revision | 9 |
+| Revision | 10 |
 | Spec | `SPEC-03-base-data-and-suppliers` |
-| 阶段 | QA 测试与发布准备（前端测试稳定性返工后复测） |
+| 阶段 | QA 测试与发布准备（前端测试稳定性返工复测；提交状态校正） |
 | 角色 | QA（受开发经理管理） |
 | 日期 | 2026-12-13 |
 | 依据需求 | `docs/delivery/SPEC-03-01/requirements.md`（SHA-256 `3bac93e3…f9120f`，以任务契约为准） |
@@ -24,14 +24,14 @@
 - 判测代码提交：`a0c3f4a docs(base): approve reworked concurrency locking`。
   - `git diff --stat a0c3f4a HEAD` 仅显示 `docs/tasks/SPEC-03-01-base-data-suppliers.md`（任务契约）变化，**没有任何 `backend/`、`frontend/`、迁移或配置代码变化**，因此 `9a9595c` 上的被测代码与 `a0c3f4a` 完全一致。
 - 关键实现提交：后端 `c733237`、前端 `e04e724`、并发修复 `71b7fa5`、TL 复审通过 `a0c3f4a`。
-- 工作区状态：仅 `docs/delivery/SPEC-03-01/manifest.toml` 存在任务编排元数据变更（QA 未编辑该文件），无生产代码或测试代码的未提交改动。
+- 工作区状态：仅 `docs/delivery/SPEC-03-01/manifest.toml` 存在任务编排元数据变更（QA 未编辑该文件），无生产代码或测试代码的工作区改动。
 
 **Revision 9 追加（前端测试稳定性返工复测，2026-12-13）**
 
 - 被判测的 head 提交：`3317755 chore(spec-03): prepare frontend test stabilization`。
 - 本次被测代码与 revision 8 的判测代码一致：`git diff --stat 9a9595c HEAD` 仅涉及 `docs/delivery/SPEC-03-01/{approvals,manifest,release,test-report}` 与任务契约 `docs/tasks/SPEC-03-01-base-data-suppliers.md`，**`backend/`、`frontend/`、迁移或生产代码无变化**。
-- 本次唯一代码类改动为 `frontend/src/app/pages/FxRatesPage.test.tsx` 的 `selectOption` 辅助函数（未提交，工作区可见）；未改动 `FxRatesPage.tsx` 或任何生产代码。
-- `git status --short` 显示：`M docs/delivery/SPEC-03-01/manifest.toml`（编排元数据，非 QA 编辑）与 `M frontend/src/app/pages/FxRatesPage.test.tsx`（本次测试修复）；`git diff --stat` 为 2 文件、+6/-4。
+- 本次唯一代码类改动为 `frontend/src/app/pages/FxRatesPage.test.tsx` 的 `selectOption` 辅助函数，已随测试修复提交 `a91e48370d2a46f2676aeea86708b2099e45d09d`（`test(base): stabilize FX rate select interaction`）发布；未改动 `FxRatesPage.tsx` 或任何生产代码。
+- 该提交仅修改 `frontend/src/app/pages/FxRatesPage.test.tsx`、`docs/delivery/SPEC-03-01/test-report.md`、`docs/delivery/SPEC-03-01/release.md` 与 `docs/delivery/SPEC-03-01/manifest.toml`（`git show --stat a91e483`：4 文件、+102/-17）；发布后工作区干净，仅保留 bridge 编排对 `manifest.toml` 的元数据改动。
 
 ### 1.2 运行环境
 
@@ -170,7 +170,7 @@
 5. 导入为整批单事务，1000 行上限内会持有较多行锁；当前规模符合需求，超大数据量需另行评估分批。
 6. `If-Match` 由响应体 `version` 组装、与 `ETag` 隐式等价；当前服务端同源，如未来弱 ETag 或版本语义变化，前后端需同步。
 7. 基础数据响应 `exclude_none` 与供应商显式 `null` 风格不同；前端已兼容，契约文档应注明“缺省即 null”。
-8. 工作区存在任务编排对 `manifest.toml` 的未提交元数据变更（非 QA 写入）；合并前需由经理核对内容与审批绑定。
+8. 发布后工作区仅剩任务编排对 `manifest.toml` 的元数据改动（属 bridge 编排元数据，非 QA 写入）；合并前需由经理核对内容与审批绑定。
 9. 环境可用性：本机 `pnpm` corepack shim 指向缺失版本，需用缓存 `10.28.2` 直接执行；CI 若独立安装不受影响，但本机复跑需注意。
 
 ## 6. 结论与建议
@@ -242,4 +242,13 @@
 
 - 修改文件：`frontend/src/app/pages/FxRatesPage.test.tsx`（`selectOption` 打开下拉方式）。
 - 生产代码、`FxRatesPage.tsx`、API client、权限、迁移、需求、设计、实现报告、代码审查、任务契约、Spec、workflow、bridge 与交付元数据**均无改动**。
-- `git diff --stat`：2 文件、+6/-4；其中 `docs/delivery/SPEC-03-01/manifest.toml` 为编排元数据（非本次 QA 写入），唯一测试代码改动为上述文件。
+- 上述测试修复已随 `a91e483` 发布：`git show --stat a91e483` 为 4 文件、+102/-17（`FxRatesPage.test.tsx`、`test-report.md`、`release.md`、`manifest.toml`）；其中 `manifest.toml` 为编排元数据（非本次 QA 写入），唯一测试代码改动为上述文件。
+
+## 8. Revision 10：提交状态校正
+
+- 本节仅校正 revision 9 报告中关于测试修复提交状态的过期表述，并补充提交证据；未重新运行任何测试、未修改任何测试或生产代码，测试数字沿用 revision 9：`FxRatesPage.test.tsx` 单文件连续 5 次各 4/4 通过，前端全量 26 个测试文件/156 个测试通过。
+- 测试修复已由经理发布为 `a91e48370d2a46f2676aeea86708b2099e45d09d`（`test(base): stabilize FX rate select interaction`）。`git show --stat a91e483` 显示仅修改 `frontend/src/app/pages/FxRatesPage.test.tsx`、`docs/delivery/SPEC-03-01/test-report.md`、`docs/delivery/SPEC-03-01/release.md` 与 `docs/delivery/SPEC-03-01/manifest.toml`（4 文件、+102/-17）。
+- 发布后工作区干净，仅保留 bridge 编排对 `docs/delivery/SPEC-03-01/manifest.toml` 的元数据改动（非 QA 写入）；无生产代码或测试代码的工作区改动。
+- 历史事实保留：PR #6 在 push `6b52a6c` 后 `frontend` CI 两次因 `FxRatesPage` 下拉测试 `aria-expanded` 时序失败；根因、修复方式与 5 次稳定复跑见 §7，未删除。
+- **当前测试结论仍为通过（PASS）**；revision 9 的根因、复跑、全量门禁与 `dry-run` 声明均继续有效。
+- `release` 审批在测试修复后已按制度失效，**待用户重新 `批准上线`** 后由经理重新执行发布检查。
