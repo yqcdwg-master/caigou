@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from . import core, delivery_docs, worktree
+from . import core, delivery_docs, gitops, worktree
 from .contract import TASK_ID_PATTERN, load_contract
 from .errors import ConcurrencyLimitError, DeliveryError, PathOverlapError
 from .roles import get_role_profile
@@ -149,6 +149,8 @@ def dispatch(
             str(contract["task_id"]),
             status=target_status,
         )
+        # 记录员工上岗时的 worktree HEAD；publish-stage 要求 HEAD 未被员工自行推进。
+        start_sha = gitops.head_sha(worktree_path)
         job = core.submit_task(
             title=f"{contract['task_id']} {contract['role']} {contract['phase']}",
             prompt=prompt,
@@ -162,6 +164,7 @@ def dispatch(
             worktree=record["worktree"],
             branch=record["branch"],
             base_sha=record["base_sha"],
+            start_sha=start_sha,
             timeout_seconds=contract["timeout_seconds"],
             system_prompt=profile.system_prompt,
             start=start,
@@ -322,6 +325,12 @@ def delivery_status(task_id: str) -> dict[str, Any]:
     return payload
 
 
+def active_job_ids(task_id: str) -> list[str]:
+    """返回该交付仍处于 QUEUED/RUNNING 的 job（供发布流程复用门禁）。"""
+    record = get_delivery(task_id)
+    return _active_job_ids(task_id, record)
+
+
 def _active_job_ids(task_id: str, record: dict[str, Any]) -> list[str]:
     """返回该交付仍处于 QUEUED/RUNNING 的 job，避免两个角色同时写同一 worktree。"""
     known = {str(job_id) for job_id in record.get("job_ids") or []}
@@ -417,6 +426,7 @@ def _short_sha(value: Any) -> str:
 __all__ = [
     "MAX_ACTIVE_DELIVERIES",
     "active_deliveries",
+    "active_job_ids",
     "cancel_delivery",
     "close_delivery",
     "create_delivery",

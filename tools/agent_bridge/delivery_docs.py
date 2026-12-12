@@ -577,9 +577,62 @@ def _verify_approval(
             head = worktree_head(worktree)
         except DeliveryError as exc:
             return str(exc)
-        if head != state["commit_sha"]:
+        if not release_binding_valid(worktree, task_id, state["commit_sha"], head):
             return f"worktree HEAD 已变化: {head} != {state['commit_sha']}"
     return None
+
+
+def release_binding_valid(
+    worktree: str | Path,
+    task_id: str,
+    approved_commit: str,
+    head: str,
+) -> bool:
+    """release 审批绑定 HEAD；仅允许紧随其后的交付元数据提交。
+
+    审批后的第一个提交可以是 ``approvals.toml``/``manifest.toml``（记录审批
+    本身），此时 HEAD 前进一步但审批仍有效。任何代码、测试、报告、release
+    清单变化，或与审批提交不相邻的 HEAD，都会使审批失效。
+    """
+    if not approved_commit or not head:
+        return False
+    if head == approved_commit:
+        return True
+    parent = _git_stdout(worktree, "rev-parse", f"{head}^")
+    if parent is None or parent != approved_commit:
+        return False
+    diff = _git_stdout(
+        worktree,
+        "diff",
+        "--name-only",
+        "--no-renames",
+        approved_commit,
+        head,
+    )
+    if diff is None:
+        return False
+    changed = [line.strip() for line in diff.splitlines() if line.strip()]
+    allowed = {
+        f"docs/delivery/{task_id}/approvals.toml",
+        f"docs/delivery/{task_id}/manifest.toml",
+    }
+    return bool(changed) and all(path in allowed for path in changed)
+
+
+def _git_stdout(worktree: str | Path, *args: str) -> str | None:
+    try:
+        process = subprocess.run(
+            ["git", "-C", str(Path(worktree).expanduser()), *args],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if process.returncode != 0:
+        return None
+    return process.stdout.strip()
 
 
 def _mark_stale(state: dict[str, Any], reason: str) -> None:
@@ -703,6 +756,7 @@ __all__ = [
     "load_manifest",
     "manifest_path",
     "record_approval",
+    "release_binding_valid",
     "review_passed",
     "save_manifest",
     "sha256_file",

@@ -73,6 +73,60 @@ bridge 不创建占位文件。`manifest.toml` 记录状态、分支和 `bridge_
 对应角色分派被拒绝。`record-approval` 只接受用户原话：`确认需求`、`确认技术方案`、
 `批准上线`，不得改写或由员工代填。
 
+## 受控 Git/PR 与 MCP 控制面（MGR-04）
+
+角色员工不能直接执行 Git 写操作。所有提交、推送、PR 和合并都经过 bridge 的
+`gitops` 网关：Git/gh 一律使用 argv 数组、`check=False`、超时和结构化错误，
+禁止 `main` 推送、force push、merge/rebase/reset/clean 以及删除非任务分支。
+
+`dispatch` 会为每个 job 记录 `start_sha`（上岗时的 worktree HEAD）。发布时若
+HEAD 不再等于 `start_sha`（只允许等于 bridge 自己记录的历史发布提交），说明员工
+自行 commit，直接拒绝。
+
+### publish-stage
+
+`publish-stage TASK-ID --role pm|tl|dev|qa --message MESSAGE`：
+
+1. 要求该交付没有 `QUEUED`/`RUNNING` job；
+2. 要求 worktree 分支精确等于 `task/<TASK-ID>`，HEAD 等于该角色 job 的 `start_sha`；
+3. 解析 `git status --porcelain -z`，tracked、untracked、deleted 全部必须在
+   契约 `allowed_paths` 内且不命中 `forbidden_paths`（forbidden 优先）；本交付的
+   `docs/delivery/<TASK-ID>/manifest.toml`、`approvals.toml` 自动允许；
+4. 拒绝 `.env`、密钥文件、`.agent-bridge/`、`.git/`、二进制文件和超过 5 MiB 的文件；
+5. `git diff --check` 通过后，以 `Claude Code <role>` 作为 Author/Committer 提交；
+6. 只推送当前 `task/<TASK-ID>` 分支，并把 role、commit SHA、`pushed_at` 写入交付状态。
+
+### publish-dev-pr
+
+`publish-dev-pr TASK-ID --title TITLE --message MESSAGE [--body BODY]` 仅接受
+`role=dev` 的交付：先执行 publish-stage 同等校验，再用 `gh pr create --draft`
+创建（或 `gh pr view` 读取已有）Draft PR，只允许 head=`task/<TASK-ID>`、
+base=`main`。PR 编号、URL、head SHA 写回 `manifest.toml` 后提交并推送；
+不会把 PR 标记 Ready，也不会合并。
+
+### merge-delivery 与 cleanup-delivery
+
+`merge-delivery TASK-ID --message MESSAGE` 要求：
+
+- `release` gate 为 `approved`，且其 `commit_sha` 等于当前 HEAD 和 PR head；
+- PR 不是 Draft，状态为 OPEN；
+- manifest 中 `required_checks`（默认 `backend`、`frontend`、`agent-bridge`、
+  `delivery-gate`）全部出现且结论为 `SUCCESS`。
+
+通过后执行 `gh pr merge --squash --delete-branch`，记录 merge commit 并把
+manifest 置为 `MERGED`。任何检查或命令失败都不会修改本地 `main`。
+
+`cleanup-delivery TASK-ID` 只允许 `MERGED`/`CLOSED`/`CANCELLED` 交付，删除本地
+worktree、本地任务分支和远端任务分支；活动交付一律拒绝。
+
+### doctor 与 install-mcp
+
+`doctor` 检查 Git、gh 登录、Claude CLI、Python、`.agent-bridge` 可写、worktree
+根可写和 Codex MCP 注册状态，缺项时输出结构化结果并返回非零。
+`install-mcp` 幂等执行 `codex mcp remove agent_bridge` 后，用当前 Python 解释器、
+`AGENT_BRIDGE_HOME` 和本目录的 `mcp_server.py` 重新注册。测试可通过
+`AGENT_BRIDGE_CODEX_BIN`、`AGENT_BRIDGE_GH_BIN` 注入 fake 可执行文件。
+
 ## 交付 CLI
 
 从仓库根目录执行：
@@ -100,10 +154,35 @@ $PY tools/agent_bridge/bridge.py record-approval T02-09 \
 
 # 经理关闭交付并释放并发配额（不得有 QUEUED/RUNNING job）
 $PY tools/agent_bridge/bridge.py close-delivery T02-09 --reason "交付完成"
+
+# 以角色身份提交并推送 task 分支（路径与 start_sha 校验）
+$PY tools/agent_bridge/bridge.py publish-stage T02-09 \
+  --role dev --message "feat(iam): implement export" --json
+
+# 仅 Dev：创建/更新 Draft PR，并把 PR 数据写回 manifest
+$PY tools/agent_bridge/bridge.py publish-dev-pr T02-09 \
+  --title "feat(iam): implement export" \
+  --message "feat(iam): implement export" --json
+
+# 查看 base SHA 到当前 worktree 的 diff
+$PY tools/agent_bridge/bridge.py get-task-diff T02-09 --stat
+$PY tools/agent_bridge/bridge.py get-task-diff T02-09 --name-only --json
+
+# release 审批与 checks 通过后 squash merge（不改本地 main）
+$PY tools/agent_bridge/bridge.py merge-delivery T02-09 \
+  --message "merge T02-09" --json
+
+# 终态交付清理 worktree 与本地/远端任务分支
+$PY tools/agent_bridge/bridge.py cleanup-delivery T02-09
+
+# 环境自检与 MCP 注册
+$PY tools/agent_bridge/bridge.py doctor --json
+$PY tools/agent_bridge/bridge.py install-mcp --json
 ```
 
 `--repo-root` 省略时使用 bridge 所在仓库根目录。`create-delivery` 与 `dispatch` 都受并发上限和路径重叠规则约束。
-`record-approval` 与 `close-delivery` 由经理调用；bridge 不访问网络、不创建 PR、不执行发布。
+`record-approval`、`publish-*`、`merge-delivery`、`cleanup-delivery` 由经理调用；
+PR 和合并只通过 `gh`，不直接调用 GitHub API，也不把令牌写入日志。
 
 ## CLI
 
@@ -142,7 +221,13 @@ $PY tools/agent_bridge/bridge.py wait TASK-YYYYMMDD-HHMMSS-abcdef --timeout 60
 
 ## MCP 注册
 
-Codex 全局配置 `~/.codex/config.toml` 增加：
+推荐使用 `install-mcp` 幂等注册，它会移除旧的 `agent_bridge` 条目后重新加入：
+
+```bash
+$PY tools/agent_bridge/bridge.py install-mcp
+```
+
+等价于在 Codex 全局配置 `~/.codex/config.toml` 增加：
 
 ```toml
 [mcp_servers.agent_bridge]
@@ -153,27 +238,35 @@ env = { AGENT_BRIDGE_HOME = "/Users/apple/code/caigou/.agent-bridge" }
 
 重启 Codex 后会得到以下工具：
 
-- `submit_task`
-- `get_task_status`
-- `get_task_result`
-- `list_tasks`
-- `cancel_task`
-- `wait_for_task`（最多等待 60 秒）
+- 任务层：`submit_task`、`get_task_status`、`get_task_result`、`list_tasks`、
+  `cancel_task`、`wait_for_task`（最多等待 60 秒）
+- 交付层：`create_delivery`、`dispatch_role_task`、`get_delivery_status`、
+  `get_task_diff`、`record_user_approval`
+- 发布层：`publish_stage`、`publish_dev_pr`、`merge_delivery`、`cleanup_delivery`
+- 环境：`doctor`
 
 MCP 服务使用 stdio，不开放网络端口；任务数据只写入本机 `.agent-bridge/`。
+工具错误以 `isError=true` 返回，stdout 只输出 JSON-RPC 消息。
 
 ## 经理工作流
 
 1. 写任务包：目标、范围、禁止项、验收命令、交付物、报告格式。
-2. `submit` 后记录任务号，立即继续做经理工作。
-3. 每隔一段时间 `status` 或 MCP `get_task_status`，查看最近一次工具调用和结果预览。
-4. 成功：经理独立检查产物并运行验收命令。
-5. 失败：读取 `result`/`claude-stderr.log`，用 `--resume-session-id` 重新指派返工任务。
-6. 需要中止：`cancel`，任务状态变为 `CANCELLED`。
+2. `dispatch` 或 MCP `dispatch_role_task` 分派角色；记录 job 号并继续其他工作。
+3. 用 `delivery-status` / `get_delivery_status` 查看 manifest、gate 和进度。
+4. 用户明确审批后，用 `record-approval` / `record_user_approval` 记录原话。
+5. 员工完成后，经理独立审查 `get-task-diff`，运行契约中的验收命令。
+6. 员工产出通过 `publish-stage` 由 bridge 以角色身份提交、推送；Dev 阶段用
+   `publish-dev-pr` 创建 Draft PR。
+7. CI checks 全部通过、PR 非 Draft、`release` 审批与 HEAD 一致后，用
+   `merge-delivery` 执行 squash merge；失败时本地 `main` 不受影响。
+8. 交付进入 `MERGED`/`CLOSED`/`CANCELLED` 后，用 `cleanup-delivery` 清理 worktree
+   和任务分支。
+9. 需要中止：`cancel`，任务状态变为 `CANCELLED`。
 
 ## 安全边界
 
-- 默认在交付 worktree 内运行，不自动 `git commit`/`git push`/`merge`。
+- 员工在交付 worktree 内运行但不能直接执行 Git 写操作；提交、推送和 PR 只能经
+  bridge 的 `publish-*` / `merge-delivery`，且分支必须是 `task/<TASK-ID>`。
 - 每个交付独占一个 worktree，最多 2 路并发；`allowed_paths` 重叠时拒绝分派。
 - 不要给员工任务开放生产密钥、生产数据库或 `rm -rf` 等破坏性命令。
 - 任务包和日志可能包含业务信息，`.agent-bridge/` 已加入 `.gitignore`。
