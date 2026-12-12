@@ -3,9 +3,9 @@
 | 项目 | 内容 |
 | --- | --- |
 | 任务号 | `SPEC-03-01` |
-| Revision | 10 |
+| Revision | 11 |
 | Spec | `SPEC-03-base-data-and-suppliers` |
-| 阶段 | 发布准备（release，前端测试稳定性返工复测；提交状态校正） |
+| 阶段 | 发布准备（release，前端汇率用例确定性交互改造复测） |
 | 角色 | QA（受开发经理管理） |
 | 日期 | 2026-12-13 |
 | 发布模式 | **dry-run**（本轮固定，不触发真实生产部署） |
@@ -157,3 +157,12 @@
 - 测试修复已由经理发布为 `a91e48370d2a46f2676aeea86708b2099e45d09d`（`test(base): stabilize FX rate select interaction`），`git show --stat a91e483` 显示仅修改 `frontend/src/app/pages/FxRatesPage.test.tsx`、`docs/delivery/SPEC-03-01/test-report.md`、`docs/delivery/SPEC-03-01/release.md`、`docs/delivery/SPEC-03-01/manifest.toml`（4 文件、+102/-17）。
 - 发布后工作区干净，仅剩 bridge 编排对 `manifest.toml` 的元数据改动（非 QA 写入）；无生产代码或测试代码的工作区改动。
 - **测试结论仍为通过（PASS）**；`release` 审批已失效，**待用户重新 `批准上线`** 后由经理重新执行 `run-release-check`；`release_mode` 仍为 `dry-run`。
+
+### 5.4 Revision 11 前端汇率用例确定性交互改造
+
+- **背景与 CI 事实**：PR #6 在 `ad2641f` 上 `frontend` CI 仍失败，CI run 编号 `49041891411`；`frontend/src/app/pages/FxRatesPage.test.tsx` 的 `非法汇率（指数记法）被客户端拦截，不发送请求` 与 `登记请求的 rate 为字符串且不包含 attachmentId` 两条用例均以 `Test timed out in 20000ms`（20 秒超时）失败。根因是测试仍大量使用 `userEvent` 的 `type/click` 慢路径，在 CI 的 jsdom 下执行过慢。
+- **改造**：仅改测试文件，全部表单交互改为确定性 `fireEvent`——`Select` 用 `fireEvent.mouseDown` 展开、选项用 `fireEvent.click`、文本输入用 `fireEvent.change`、日期用 `mouseDown` + `change` + `keyDown(Enter)` + `blur`、按钮用 `fireEvent.click`；删除 `userEvent` 导入及全部 `user.type`/`user.click`。无固定 `sleep`、未放大 20 秒超时、未跳过用例，两条业务断言不变；未改生产代码。
+- **复测**：`FxRatesPage.test.tsx` 单文件连续 5 次全部通过（每次 4/4），耗时 11.15s / 10.80s / 10.71s / 11.15s / 11.15s，较改造前约 17～18 秒明显下降；前端全量 `lint`/`typecheck`/`test`/`build` 全部通过（26 文件/156 用例，测试 18.64s；构建产物 `index-V1h0tA31.js`，仅 chunk >500 kB 提示）。详见 `test-report.md` §9。
+- **等价执行说明**：本机 `pnpm` corepack shim 指向缺失版本、`cd` 触发 GVM 钩子错误，故从仓库根目录以 `eslint --config`、`tsc -b frontend`、`vitest run --root frontend`、`vite build frontend` 执行 `package.json` 同一脚本；未修改脚本、依赖或 lockfile。
+- **发布模式**：本轮 `release_mode` 仍固定为 `dry-run`，未触发任何真实生产部署、生产库迁移或真实回滚；生产操作需用户另行明确授权。
+- **审批状态**：本次测试与证据更新使既有 `release` 审批失效，**待用户重新明确 `批准上线`** 后由经理重新执行 `run-release-check` 并重新通过 CI（`backend`、`frontend`、`agent-bridge`、`delivery-gate`）。QA 不决定上线。

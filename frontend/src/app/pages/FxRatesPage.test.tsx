@@ -1,6 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fxRateFixture } from '../../test/fixtures/fxRates';
@@ -50,41 +49,35 @@ function renderPage() {
   );
 }
 
-async function selectOption(
-  user: ReturnType<typeof userEvent.setup>,
-  fieldName: string,
-  optionTitle: string,
-): Promise<void> {
+// 所有表单交互统一使用 fireEvent，避免指针/键盘模拟序列在 CI 的 jsdom 下过慢
+// 或触发 20s 超时；事件仍冒泡到 antd 内部逻辑，业务断言保持不变。
+async function selectOption(fieldName: string, optionTitle: string): Promise<void> {
   const combobox = screen.getByRole('combobox', { name: fieldName });
-  // antd Select 在 selector 容器的 mousedown 上展开下拉。userEvent 的指针事件序列
-  // 在 CI 的 jsdom 下偶发不触发展开，这里直接发送 mousedown，稳定复现用户操作。
+  // antd Select 在 selector 容器的 mousedown 上展开下拉，直接派发 mousedown 稳定触发。
   fireEvent.mouseDown(combobox);
   await waitFor(() => {
     expect(combobox).toHaveAttribute('aria-expanded', 'true');
   });
   const options = await screen.findAllByTitle(optionTitle);
-  await user.click(options[options.length - 1] as HTMLElement);
+  fireEvent.click(options[options.length - 1] as HTMLElement);
   await waitFor(() => {
     expect(combobox).toHaveAttribute('aria-expanded', 'false');
   });
 }
 
-async function fillCurrencies(user: ReturnType<typeof userEvent.setup>): Promise<void> {
-  await selectOption(user, '基准币种', 'CNY 人民币');
-  await selectOption(user, '报价币种', 'USD 美元');
+async function fillCurrencies(): Promise<void> {
+  await selectOption('基准币种', 'CNY 人民币');
+  await selectOption('报价币种', 'USD 美元');
 }
 
-async function fillRateDate(
-  user: ReturnType<typeof userEvent.setup>,
-  value: string,
-): Promise<void> {
+function fillRateDate(value: string): void {
   const dateInput = document.querySelector<HTMLInputElement>(
     'input[aria-label="汇率日期"]',
   );
   if (!dateInput) {
     throw new Error('找不到汇率日期输入框');
   }
-  await user.click(dateInput);
+  fireEvent.mouseDown(dateInput);
   fireEvent.change(dateInput, { target: { value } });
   fireEvent.keyDown(dateInput, { key: 'Enter', code: 'Enter', keyCode: 13 });
   fireEvent.blur(dateInput);
@@ -114,18 +107,16 @@ describe('FxRatesPage', () => {
   });
 
   it('非法汇率（指数记法）被客户端拦截，不发送请求', async () => {
-    const user = userEvent.setup();
     renderPage();
     await screen.findByText('7.1234000000');
 
-    await user.click(screen.getByRole('button', { name: /登记汇率/ }));
-    await fillCurrencies(user);
-    await user.type(screen.getByLabelText('汇率'), '1e-3');
-    await fillRateDate(user, '2026-12-10');
-    await user.type(screen.getByLabelText('来源'), '测试来源');
-    await user.click(
-      within(await screen.findByRole('dialog')).getByRole('button', { name: /登\s*记/ }),
-    );
+    fireEvent.click(screen.getByRole('button', { name: /登记汇率/ }));
+    const dialog = await screen.findByRole('dialog');
+    await fillCurrencies();
+    fireEvent.change(screen.getByLabelText('汇率'), { target: { value: '1e-3' } });
+    fillRateDate('2026-12-10');
+    fireEvent.change(screen.getByLabelText('来源'), { target: { value: '测试来源' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: /登\s*记/ }));
 
     expect(
       await screen.findByText(
@@ -135,7 +126,6 @@ describe('FxRatesPage', () => {
   }, 20_000);
 
   it('登记请求的 rate 为字符串且不包含 attachmentId', async () => {
-    const user = userEvent.setup();
     let body: Record<string, unknown> | undefined;
     server.use(
       http.post(/\/api\/v1\/fx-rates$/, async ({ request }) => {
@@ -150,14 +140,15 @@ describe('FxRatesPage', () => {
     renderPage();
     await screen.findByText('7.1234000000');
 
-    await user.click(screen.getByRole('button', { name: /登记汇率/ }));
-    await fillCurrencies(user);
-    await user.type(screen.getByLabelText('汇率'), '7.1234');
-    await fillRateDate(user, '2026-12-10');
-    await user.type(screen.getByLabelText('来源'), '中国外汇交易中心 2026-12-10 中间价');
-    await user.click(
-      within(await screen.findByRole('dialog')).getByRole('button', { name: /登\s*记/ }),
-    );
+    fireEvent.click(screen.getByRole('button', { name: /登记汇率/ }));
+    const dialog = await screen.findByRole('dialog');
+    await fillCurrencies();
+    fireEvent.change(screen.getByLabelText('汇率'), { target: { value: '7.1234' } });
+    fillRateDate('2026-12-10');
+    fireEvent.change(screen.getByLabelText('来源'), {
+      target: { value: '中国外汇交易中心 2026-12-10 中间价' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: /登\s*记/ }));
 
     await waitFor(() => {
       expect(body?.rate).toBe('7.1234');

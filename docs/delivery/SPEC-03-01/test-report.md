@@ -3,9 +3,9 @@
 | 项目 | 内容 |
 | --- | --- |
 | 任务号 | `SPEC-03-01` |
-| Revision | 10 |
+| Revision | 11 |
 | Spec | `SPEC-03-base-data-and-suppliers` |
-| 阶段 | QA 测试与发布准备（前端测试稳定性返工复测；提交状态校正） |
+| 阶段 | QA 测试与发布准备（前端汇率用例确定性交互改造与复测） |
 | 角色 | QA（受开发经理管理） |
 | 日期 | 2026-12-13 |
 | 依据需求 | `docs/delivery/SPEC-03-01/requirements.md`（SHA-256 `3bac93e3…f9120f`，以任务契约为准） |
@@ -252,3 +252,69 @@
 - 历史事实保留：PR #6 在 push `6b52a6c` 后 `frontend` CI 两次因 `FxRatesPage` 下拉测试 `aria-expanded` 时序失败；根因、修复方式与 5 次稳定复跑见 §7，未删除。
 - **当前测试结论仍为通过（PASS）**；revision 9 的根因、复跑、全量门禁与 `dry-run` 声明均继续有效。
 - `release` 审批在测试修复后已按制度失效，**待用户重新 `批准上线`** 后由经理重新执行发布检查。
+
+## 9. Revision 11：前端汇率用例确定性交互改造与复测
+
+### 9.1 CI 失败现象与事实
+
+- 触发提交：PR #6 在 `ad2641f` 上 `frontend` CI 仍失败，CI run 编号 `49041891411`。
+- 失败文件：`frontend/src/app/pages/FxRatesPage.test.tsx`。
+- 失败用例：
+  - `非法汇率（指数记法）被客户端拦截，不发送请求`
+  - `登记请求的 rate 为字符串且不包含 attachmentId`
+- 失败断言：两条用例均触发 `Test timed out in 20000ms`，即 **20 秒超时**。
+- 上一轮（revision 9）已修复 `aria-expanded` 未展开问题；本轮失败原因是测试交互仍大量使用 `userEvent` 的 `type/click` 慢路径，在 CI 的 jsdom 环境中执行过慢，导致 20 秒用例超时。经理本地连续 5 次复跑虽 4/4 通过，但单次约 17～18 秒，CI 更慢，必须降低测试交互成本而非放大超时。
+
+### 9.2 根因
+
+`userEvent.setup()` 的 `type`/`click` 会逐字符模拟键盘与完整指针事件序列（含延迟、多次 hover/pointer/mouse 事件），在 jsdom 下开销显著。两条超时用例需完成两次 antd Select 选择、一次日期输入、一次文本框输入与多次按钮点击，累计耗时在慢速 CI 上超过 20 秒。这是测试交互成本问题，不是产品断言失效。
+
+### 9.3 确定性交互改造
+
+仅修改 `frontend/src/app/pages/FxRatesPage.test.tsx`，将所有表单交互改为确定性 `fireEvent`：
+
+- 打开 antd `Select`：保留 `fireEvent.mouseDown(combobox)`，替代 `userEvent` 指针序列，稳定触发 antd 展开逻辑。
+- 选择选项：`fireEvent.click(option)`。
+- 文本/多行输入：`fireEvent.change(input, { target: { value } })`，替代逐字符 `type`。
+- 日期：`fireEvent.mouseDown` 打开 + `fireEvent.change` 写入 + `fireEvent.keyDown(Enter)` + `fireEvent.blur` 提交，替代 `user.click` + 键盘模拟。
+- 按钮（登记汇率、弹窗“登记”）：`fireEvent.click`。
+- 已删除 `@testing-library/user-event` 导入及全部 `user.type`/`user.click` 调用。
+- 未使用固定 `sleep`，未放大 `20_000ms` 超时，未跳过用例；两条用例的业务断言（指数记法被客户端拦截且不发送请求；登记请求 `rate` 为字符串且不含 `attachmentId`、`rateDate` 正确）**完全保留、未改动**。
+
+### 9.4 单文件连续 5 次复跑（实际执行）
+
+等价命令（本机 `pnpm` corepack shim 指向缺失的 `…/pnpm/12.29.0/bin/pnpm.cjs`，且 shell 的 `cd` 触发 GVM 钩子错误，故从仓库根目录用 `--root` 直接执行同一 `vitest`）：`node frontend/node_modules/vitest/vitest.mjs run --root frontend src/app/pages/FxRatesPage.test.tsx --reporter=dot`。
+
+| 次数 | 结果 | 耗时（Duration） |
+| --- | --- | --- |
+| 第 1 次 | 4/4 通过 | 11.15s |
+| 第 2 次 | 4/4 通过 | 10.80s |
+| 第 3 次 | 4/4 通过 | 10.71s |
+| 第 4 次 | 4/4 通过 | 11.15s |
+| 第 5 次 | 4/4 通过 | 11.15s |
+
+**单文件连续 5 次全部通过（每次 4/4）**，单次耗时由改造前约 17～18 秒降至约 10.7～11.2 秒，消除了 CI 20 秒超时风险。
+
+### 9.5 全量前端门禁（实际执行）
+
+`pnpm` shim 不可用，使用等价本地入口从仓库根目录执行 `package.json` 中的同一脚本；未修改脚本、依赖或 lockfile：
+
+| 脚本（等价命令） | 结果 |
+| --- | --- |
+| `pnpm lint`（`eslint .` → `eslint --config frontend/eslint.config.js frontend`） | 通过，退出码 0，无错误输出 |
+| `pnpm typecheck`（`tsc -b` → `tsc -b frontend`） | 通过，退出码 0 |
+| `pnpm test`（`vitest run` → `vitest run --root frontend`） | 通过：**26 个测试文件、156 个测试全部通过**，耗时 18.64s |
+| `pnpm build`（`tsc -b && vite build` → `tsc -b frontend && vite build frontend`） | 通过；`frontend/dist/assets/index-V1h0tA31.js` 1481.56 kB（gzip 472.94 kB），1626 模块，仅保留 Vite 单 chunk >500 kB 提示 |
+
+### 9.6 警告与噪声（不影响结论）
+
+- 两条用例仍会打印 jsdom 的 `Not implemented: window.getComputedStyle(elt, pseudoElt)` stderr 噪声（antd 弹层/表格测量滚动条），用例全部通过，属既有测试环境噪声。
+- 前端构建仍有单 chunk >500 kB 的体积提示，不阻塞门禁。
+
+### 9.7 变更范围与结论
+
+- 修改文件：`frontend/src/app/pages/FxRatesPage.test.tsx`、`docs/delivery/SPEC-03-01/test-report.md`、`docs/delivery/SPEC-03-01/release.md`。
+- 生产代码、`FxRatesPage.tsx`、API client、权限、迁移、依赖、lockfile、workflow、bridge、任务契约、Spec、需求、设计、实现报告与代码审查**均无改动**。
+- 历史事实保留：修订 9 的 `aria-expanded` 根因、修订 10 的提交状态校正记录均未删除。
+- **测试结论仍为通过（PASS）**；`release_mode` 仍为 `dry-run`。
+- `release` 审批此前已失效，**待用户重新明确 `批准上线`** 后由经理重新执行发布检查；QA 不决定上线。

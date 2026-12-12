@@ -11,8 +11,8 @@ head_sha = "a17d6a200f5bf83a2d85358ff4bb5c90fd13ec29"
 merged_commit = ""
 release_mode = "dry-run"
 created_at = "2026-12-12"
-updated_at = "2026-12-13T07:43:19+08:00"
-bridge_job_ids = ["TASK-20261212-200425-21dac7", "TASK-20261212-204653-bfb8b4", "TASK-20261212-210134-94b38e", "TASK-20261212-213350-091a63", "TASK-20261212-215945-482bbb", "TASK-20261212-220957-d40704", "TASK-20261212-222255-1d137a", "TASK-20261212-223147-0d601a", "TASK-20261213-073438-353d32", "TASK-20261213-074319-a8192e"]
+updated_at = "2026-12-13T07:50:32+08:00"
+bridge_job_ids = ["TASK-20261212-200425-21dac7", "TASK-20261212-204653-bfb8b4", "TASK-20261212-210134-94b38e", "TASK-20261212-213350-091a63", "TASK-20261212-215945-482bbb", "TASK-20261212-220957-d40704", "TASK-20261212-222255-1d137a", "TASK-20261212-223147-0d601a", "TASK-20261213-073438-353d32", "TASK-20261213-074319-a8192e", "TASK-20261213-075032-95b069"]
 required_checks = ["backend", "frontend", "agent-bridge", "delivery-gate"]
 rework_reason = "CI frontend 两次在 FxRatesPage 下拉选择测试上因 aria-expanded 时序失败；测试交互需修复并重新验证，release 审批失效。"
 
