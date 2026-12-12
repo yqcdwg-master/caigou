@@ -36,3 +36,15 @@ artifacts = ["test-report.md", "release.md"]
 artifact_sha256 = ["31c8198dc041c88c1b6107071b782f55b3d5c9fe53a9b947e4099a2fd609430f", "ecec9f67aff8f33fa25c28ae3c5f57f6213e34e07df24a85f334342b5137f82c"]
 commit_sha = "a17d6a200f5bf83a2d85358ff4bb5c90fd13ec29"
 reason = ""
+
+[[event]]
+gate = "release"
+action = "invalidated"
+at = "2026-12-13T07:34:06+08:00"
+by = "manager"
+recorded_by = "manager"
+statement = ""
+artifacts = ["test-report.md", "release.md"]
+artifact_sha256 = ["31c8198dc041c88c1b6107071b782f55b3d5c9fe53a9b947e4099a2fd609430f", "ecec9f67aff8f33fa25c28ae3c5f57f6213e34e07df24a85f334342b5137f82c"]
+commit_sha = "a17d6a200f5bf83a2d85358ff4bb5c90fd13ec29"
+reason = "CI frontend 两次在 FxRatesPage 下拉选择测试上因 aria-expanded 时序失败；测试交互需修复并重新验证，release 审批失效。"
