@@ -1,7 +1,8 @@
+/// <reference types="vite/client" />
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ConfigProvider, Typography } from 'antd';
-import zhCN from 'antd/locale/zh_CN';
+import 'antd/dist/reset.css';
+import { App } from './app/App';
 
 const rootElement = document.getElementById('root');
 
@@ -11,13 +12,6 @@ if (!rootElement) {
 
 createRoot(rootElement).render(
   <StrictMode>
-    <ConfigProvider locale={zhCN}>
-      <main style={{ padding: 24 }}>
-        <Typography.Title level={3}>采购系统前端工程</Typography.Title>
-        <Typography.Paragraph type="secondary">
-          脚手架占位页，应用壳将在后续任务实现。
-        </Typography.Paragraph>
-      </main>
-    </ConfigProvider>
+    <App />
   </StrictMode>,
 );
