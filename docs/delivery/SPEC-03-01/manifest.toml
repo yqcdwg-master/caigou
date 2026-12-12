@@ -11,8 +11,8 @@ head_sha = ""
 merged_commit = ""
 release_mode = "dry-run"
 created_at = "2026-12-12"
-updated_at = "2026-12-12T20:45:20+08:00"
-bridge_job_ids = ["TASK-20261212-200425-21dac7"]
+updated_at = "2026-12-12T20:46:53+08:00"
+bridge_job_ids = ["TASK-20261212-200425-21dac7", "TASK-20261212-204653-bfb8b4"]
 required_checks = ["backend", "frontend", "agent-bridge", "delivery-gate"]
 
 [artifacts]
