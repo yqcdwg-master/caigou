@@ -1,0 +1,3147 @@
+openapi: 3.0.3
+info:
+  title: 采购系统 MVP API
+  version: 0.1.0
+  description: |
+    Sprint 0 OpenAPI 骨架。接口按模块化单体应用服务设计，状态变化统一使用 actions。
+    金额、数量、汇率均为十进制字符串；关键命令必须使用 Idempotency-Key。
+servers:
+  - url: https://purchase.example.com/api/v1
+    description: 生产占位地址
+  - url: http://localhost:8080/api/v1
+    description: 本地开发
+tags:
+  - name: identity
+  - name: purchase-requests
+  - name: material-reviews
+  - name: attachments
+  - name: cases
+  - name: sourcing
+  - name: awards
+  - name: orders
+  - name: acceptance
+  - name: finance
+  - name: closure
+  - name: audit
+  - name: integrations
+security:
+  - bearerAuth: []
+paths:
+  /me:
+    get:
+      tags: [identity]
+      operationId: getCurrentUser
+      summary: 当前用户、角色、数据范围和动作权限
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CurrentUser'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /suppliers:
+    get:
+      tags: [identity]
+      operationId: listSuppliers
+      summary: 查询供应商名单快照
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - name: status
+          in: query
+          schema:
+            type: string
+        - name: keyword
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, page]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Supplier'
+                  page:
+                    $ref: '#/components/schemas/PageMeta'
+
+  /suppliers/import:
+    post:
+      tags: [identity]
+      operationId: importSuppliers
+      summary: 导入外部供应商名单快照
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SupplierImportRequest'
+      responses:
+        '200':
+          description: Import result
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [imported, updated, warnings]
+                properties:
+                  imported:
+                    type: integer
+                  updated:
+                    type: integer
+                  warnings:
+                    type: array
+                    items:
+                      type: string
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+
+  /base-data/{type}:
+    parameters:
+      - name: type
+        in: path
+        required: true
+        description: categories、uoms、currencies、delivery-locations
+        schema:
+          type: string
+          enum: [categories, uoms, currencies, delivery-locations]
+    get:
+      tags: [identity]
+      operationId: listBaseData
+      summary: 查询基础数据
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+
+  /purchase-requests:
+    get:
+      tags: [purchase-requests]
+      operationId: listPurchaseRequests
+      summary: 查询采购申请
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - $ref: '#/components/parameters/Sort'
+        - name: status
+          in: query
+          schema:
+            type: string
+        - name: methodCode
+          in: query
+          schema:
+            type: string
+        - name: orgId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: deptId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: keyword
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, page]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/PurchaseRequestSummary'
+                  page:
+                    $ref: '#/components/schemas/PageMeta'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [purchase-requests]
+      operationId: createPurchaseRequest
+      summary: 创建采购申请草稿
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PurchaseRequestCreate'
+      responses:
+        '201':
+          description: Created
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PurchaseRequestDetail'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+
+  /purchase-requests/{id}:
+    parameters:
+      - $ref: '#/components/parameters/ResourceId'
+    get:
+      tags: [purchase-requests]
+      operationId: getPurchaseRequest
+      summary: 获取采购申请详情
+      responses:
+        '200':
+          description: OK
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PurchaseRequestDetail'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags: [purchase-requests]
+      operationId: updatePurchaseRequest
+      summary: 更新采购申请草稿
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PurchaseRequestCreate'
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PurchaseRequestDetail'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+
+  /purchase-requests/{id}/actions/{action}:
+    parameters:
+      - $ref: '#/components/parameters/ResourceId'
+      - name: action
+        in: path
+        required: true
+        description: submit、withdraw、cancel
+        schema:
+          type: string
+          enum: [submit, withdraw, cancel]
+    post:
+      tags: [purchase-requests]
+      operationId: executePurchaseRequestAction
+      summary: 执行申请状态动作
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ActionRequest'
+      responses:
+        '200':
+          description: Action accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PurchaseRequestDetail'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+
+  /material-reviews:
+    get:
+      tags: [material-reviews]
+      operationId: listMaterialReviews
+      summary: 查询待审核、退回、通过和我的材料
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - name: status
+          in: query
+          schema:
+            type: string
+        - name: subjectType
+          in: query
+          schema:
+            type: string
+        - name: reviewerId
+          in: query
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, page]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/MaterialReviewSummary'
+                  page:
+                    $ref: '#/components/schemas/PageMeta'
+
+  /material-reviews/{id}:
+    parameters:
+      - $ref: '#/components/parameters/ResourceId'
+    get:
+      tags: [material-reviews]
+      operationId: getMaterialReview
+      summary: 获取材料上下文、版本和审核历史
+      responses:
+        '200':
+          description: OK
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MaterialReviewDetail'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /material-reviews/{id}/versions:
+    parameters:
+      - $ref: '#/components/parameters/ResourceId'
+    post:
+      tags: [material-reviews]
+      operationId: createMaterialVersion
+      summary: 新建材料版本
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MaterialVersionCreate'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MaterialReviewDetail'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+
+  /material-reviews/{id}/actions/{action}:
+    parameters:
+      - $ref: '#/components/parameters/ResourceId'
+      - name: action
+        in: path
+        required: true
+        description: submit、approve、return、transfer
+        schema:
+          type: string
+          enum: [submit, approve, return, transfer]
+    post:
+      tags: [material-reviews]
+      operationId: executeMaterialReviewAction
+      summary: 提交、通过、退回或转交材料
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MaterialActionRequest'
+      responses:
+        '200':
+          description: Action accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MaterialReviewDetail'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /attachments/upload-intents:
+    post:
+      tags: [attachments]
+      operationId: createUploadIntent
+      summary: 创建附件上传意图和短期签名 URL
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UploadIntentRequest'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UploadIntent'
+
+  /attachments/{id}/complete:
+    parameters:
+      - $ref: '#/components/parameters/ResourceId'
+    post:
+      tags: [attachments]
+      operationId: completeAttachmentUpload
+      summary: 确认上传完成并触发哈希校验和病毒扫描
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Attachment'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /attachments/{id}/download-url:
+    parameters:
+      - $ref: '#/components/parameters/ResourceId'
+    post:
+      tags: [attachments]
+      operationId: createAttachmentDownloadUrl
+      summary: 授权后签发短期下载 URL
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DownloadUrl'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /cases:
+    get:
+      tags: [cases]
+      operationId: listCases
+      summary: 查询采购案件
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - $ref: '#/components/parameters/Sort'
+        - name: status
+          in: query
+          schema:
+            type: string
+        - name: methodCode
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, page]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/CaseSummary'
+                  page:
+                    $ref: '#/components/schemas/PageMeta'
+
+  /cases/{id}:
+    parameters:
+      - $ref: '#/components/parameters/ResourceId'
+    get:
+      tags: [cases]
+      operationId: getCase
+      summary: 获取案件总览
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CaseDetail'
+
+  /cases/{id}/timeline:
+    parameters:
+      - $ref: '#/components/parameters/ResourceId'
+    get:
+      tags: [cases, audit]
+      operationId: getCaseTimeline
+      summary: 获取案件时间线
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, page]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/TimelineEvent'
+                  page:
+                    $ref: '#/components/schemas/PageMeta'
+
+  /cases/{id}/capabilities:
+    parameters:
+      - $ref: '#/components/parameters/ResourceId'
+    get:
+      tags: [cases]
+      operationId: getCaseCapabilities
+      summary: 获取方式插槽、允许动作和页面能力
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CaseCapabilities'
+
+  /cases/{id}/comparison:
+    parameters:
+      - $ref: '#/components/parameters/ResourceId'
+    get:
+      tags: [sourcing]
+      operationId: getQuoteComparison
+      summary: 获取同口径比价矩阵
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ComparisonView'
+
+  /cases/{id}/sole-source:
+    parameters:
+      - $ref: '#/components/parameters/ResourceId'
+    get:
+      tags: [sourcing]
+      operationId: getSoleSource
+      summary: 获取单一来源论证
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SoleSource'
+    put:
+      tags: [sourcing]
+      operationId: saveSoleSource
+      summary: 保存单一来源论证草稿
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SoleSource'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SoleSource'
+
+  /cases/{id}/evaluations:
+    parameters:
+      - $ref: '#/components/parameters/ResourceId'
+    post:
+      tags: [sourcing]
+      operationId: createEvaluation
+      summary: 新增评审记录
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EvaluationCreate'
+      responses:
+        '201':
+          description: Created
+
+  /cases/{id}/awards:
+    parameters:
+      - $ref: '#/components/parameters/ResourceId'
+    post:
+      tags: [awards]
+      operationId: createAward
+      summary: 创建授标草稿
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AwardCreate'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AwardDetail'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+
+  /cases/{caseId}/rfqs:
+    parameters:
+      - $ref: '#/components/parameters/CaseId'
+    get:
+      tags: [sourcing]
+      operationId: listRfqs
+      summary: 查询询价轮次
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/RfqSummary'
+    post:
+      tags: [sourcing]
+      operationId: createRfq
+      summary: 创建询价草稿
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RfqCreate'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RfqDetail'
+
+  /rfqs/{id}:
+    parameters:
+      - $ref: '#/components/parameters/ResourceId'
+    get:
+      tags: [sourcing]
+      operationId: getRfq
+      summary: 获取询价详情
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RfqDetail'
+    put:
+      tags: [sourcing]
+      operationId: updateRfq
+      summary: 更新询价草稿
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RfqCreate'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RfqDetail'
+
+  /rfqs/{id}/suppliers:
+    parameters:
+      - $ref: '#/components/parameters/ResourceId'
+    post:
+      tags: [sourcing]
+      operationId: inviteSuppliers
+      summary: 增加受邀供应商
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SupplierInviteRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RfqDetail'
+
+  /rfqs/{id}/actions/{action}:
+    parameters:
+      - $ref: '#/components/parameters/ResourceId'
+      - name: action
+        in: path
+        required: true
+        description: publish、close、cancel
+        schema:
+          type: string
+          enum: [publish, close, cancel]
+    post:
+      tags: [sourcing]
+      operationId: executeRfqAction
+      summary: 发布、关闭或取消询价
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ActionRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RfqDetail'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /rfqs/{id}/quotes:
+    parameters:
+      - $ref: '#/components/parameters/ResourceId'
+    get:
+      tags: [sourcing]
+      operationId: listQuotes
+      summary: 查询报价版本
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/QuoteSummary'
+
+  /quotes/import:
+    post:
+      tags: [sourcing]
+      operationId: importQuote
+      summary: 导入外部报价首版
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuoteImportRequest'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuoteDetail'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+
+  /quotes/{id}/versions:
+    parameters:
+      - $ref: '#/components/parameters/ResourceId'
+    post:
+      tags: [sourcing]
+      operationId: importQuoteVersion
+      summary: 导入同一外部报价的修订版本
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuoteImportRequest'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuoteDetail'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /quotes/{id}/actions/{action}:
+    parameters:
+      - $ref: '#/components/parameters/ResourceId'
+      - name: action
+        in: path
+        required: true
+        description: withdraw、invalidate
+        schema:
+          type: string
+          enum: [withdraw, invalidate]
+    post:
+      tags: [sourcing]
+      operationId: executeQuoteAction
+      summary: 撤回或作废报价
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ActionRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuoteDetail'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /awards/{id}:
+    parameters:
+      - $ref: '#/components/parameters/ResourceId'
+    get:
+      tags: [awards]
+      operationId: getAward
+      summary: 获取授标详情
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AwardDetail'
+    put:
+      tags: [awards]
+      operationId: updateAward
+      summary: 更新授标草稿
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AwardCreate'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AwardDetail'
+
+  /awards/{id}/actions/{action}:
+    parameters:
+      - $ref: '#/components/parameters/ResourceId'
+      - name: action
+        in: path
+        required: true
+        description: submit、lock
+        schema:
+          type: string
+          enum: [submit, lock]
+    post:
+      tags: [awards]
+      operationId: executeAwardAction
+      summary: 提交或锁定授标
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ActionRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AwardDetail'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /awards/{id}/versions:
+    parameters:
+      - $ref: '#/components/parameters/ResourceId'
+    post:
+      tags: [awards]
+      operationId: createAwardVersion
+      summary: 创建授标调整版本
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AwardCreate'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AwardDetail'
+
+  /awards/{id}/order-generation:
+    parameters:
+      - $ref: '#/components/parameters/ResourceId'
+    post:
+      tags: [orders]
+      operationId: generateOrders
+      summary: 按供应商生成订单草稿
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [orders]
+                properties:
+                  orders:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/OrderSummary'
+
+  /orders:
+    get:
+      tags: [orders]
+      operationId: listOrders
+      summary: 查询订单
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - name: status
+          in: query
+          schema:
+            type: string
+        - name: supplierId
+          in: query
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, page]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/OrderSummary'
+                  page:
+                    $ref: '#/components/schemas/PageMeta'
+
+  /orders/{id}:
+    parameters:
+      - $ref: '#/components/parameters/ResourceId'
+    get:
+      tags: [orders]
+      operationId: getOrder
+      summary: 获取订单详情和多状态摘要
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderDetail'
+    put:
+      tags: [orders]
+      operationId: updateOrder
+      summary: 更新订单草稿
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrderUpdate'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderDetail'
+
+  /orders/{id}/actions/{action}:
+    parameters:
+      - $ref: '#/components/parameters/ResourceId'
+      - name: action
+        in: path
+        required: true
+        description: issue、cancel
+        schema:
+          type: string
+          enum: [issue, cancel]
+    post:
+      tags: [orders]
+      operationId: executeOrderAction
+      summary: 发布或取消订单
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ActionRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderDetail'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /orders/{id}/pdf:
+    parameters:
+      - $ref: '#/components/parameters/ResourceId'
+    get:
+      tags: [orders]
+      operationId: getOrderPdf
+      summary: 获取与发布版本一致的订单 PDF
+      responses:
+        '200':
+          description: PDF
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+
+  /orders/{id}/acceptances:
+    parameters:
+      - $ref: '#/components/parameters/ResourceId'
+    get:
+      tags: [acceptance]
+      operationId: listAcceptances
+      summary: 查询订单验收记录
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AcceptanceSummary'
+    post:
+      tags: [acceptance]
+      operationId: createAcceptance
+      summary: 创建验收草稿
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AcceptanceCreate'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AcceptanceDetail'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /acceptances/{id}:
+    parameters:
+      - $ref: '#/components/parameters/ResourceId'
+    get:
+      tags: [acceptance]
+      operationId: getAcceptance
+      summary: 获取验收详情
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AcceptanceDetail'
+    put:
+      tags: [acceptance]
+      operationId: updateAcceptance
+      summary: 更新验收草稿
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AcceptanceCreate'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AcceptanceDetail'
+
+  /acceptances/{id}/actions/{action}:
+    parameters:
+      - $ref: '#/components/parameters/ResourceId'
+      - name: action
+        in: path
+        required: true
+        description: submit、void
+        schema:
+          type: string
+          enum: [submit, void]
+    post:
+      tags: [acceptance]
+      operationId: executeAcceptanceAction
+      summary: 提交或作废验收
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ActionRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AcceptanceDetail'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /acceptances/{id}/discrepancies/{discrepancyId}/actions/resolve:
+    parameters:
+      - $ref: '#/components/parameters/ResourceId'
+      - name: discrepancyId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [acceptance]
+      operationId: resolveDiscrepancy
+      summary: 处理验收差异
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DiscrepancyResolution'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AcceptanceDetail'
+
+  /orders/{id}/finance:
+    parameters:
+      - $ref: '#/components/parameters/ResourceId'
+    get:
+      tags: [finance]
+      operationId: getOrderFinance
+      summary: 获取发票、付款和凭证摘要
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FinanceDetail'
+
+  /orders/{id}/invoices:
+    parameters:
+      - $ref: '#/components/parameters/ResourceId'
+    post:
+      tags: [finance]
+      operationId: createInvoice
+      summary: 登记发票
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvoiceCreate'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FinanceDetail'
+
+  /orders/{id}/invoices/{invoiceId}/actions/{action}:
+    parameters:
+      - $ref: '#/components/parameters/ResourceId'
+      - name: invoiceId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: action
+        in: path
+        required: true
+        description: post、void
+        schema:
+          type: string
+          enum: [post, void]
+    post:
+      tags: [finance]
+      operationId: executeInvoiceAction
+      summary: 登记发票入账或作废
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FinanceActionRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FinanceDetail'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /orders/{id}/payments:
+    parameters:
+      - $ref: '#/components/parameters/ResourceId'
+    post:
+      tags: [finance]
+      operationId: createPayment
+      summary: 登记付款
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentCreate'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FinanceDetail'
+
+  /orders/{id}/payments/{paymentId}/actions/{action}:
+    parameters:
+      - $ref: '#/components/parameters/ResourceId'
+      - name: paymentId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: action
+        in: path
+        required: true
+        description: paid、fail、refund
+        schema:
+          type: string
+          enum: [paid, fail, refund]
+    post:
+      tags: [finance]
+      operationId: executePaymentAction
+      summary: 登记付款完成、失败或退款
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FinanceActionRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FinanceDetail'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /cases/{id}/close-check:
+    parameters:
+      - $ref: '#/components/parameters/ResourceId'
+    get:
+      tags: [closure]
+      operationId: getCloseCheck
+      summary: 实时计算案件关闭检查
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CloseCheck'
+
+  /cases/{id}/closure:
+    parameters:
+      - $ref: '#/components/parameters/ResourceId'
+    post:
+      tags: [closure]
+      operationId: closeCase
+      summary: 关闭案件
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClosureCreate'
+      responses:
+        '201':
+          description: Closed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Closure'
+        '409':
+          description: 关闭被阻断或版本冲突
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
+  /audit-events:
+    get:
+      tags: [audit]
+      operationId: listAuditEvents
+      summary: 查询审计事件
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Size'
+        - name: aggregateType
+          in: query
+          schema:
+            type: string
+        - name: aggregateId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: actorId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: occurredFrom
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: occurredTo
+          in: query
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, page]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AuditEvent'
+                  page:
+                    $ref: '#/components/schemas/PageMeta'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /exports:
+    post:
+      tags: [audit]
+      operationId: createExport
+      summary: 创建异步导出任务
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExportCreate'
+      responses:
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportJob'
+    get:
+      tags: [audit]
+      operationId: listExports
+      summary: 查询我的导出任务
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, page]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ExportJob'
+                  page:
+                    $ref: '#/components/schemas/PageMeta'
+
+  /exports/{id}:
+    parameters:
+      - $ref: '#/components/parameters/ResourceId'
+    get:
+      tags: [audit]
+      operationId: getExport
+      summary: 获取导出任务
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportJob'
+
+  /exports/{id}/download-url:
+    parameters:
+      - $ref: '#/components/parameters/ResourceId'
+    post:
+      tags: [audit]
+      operationId: createExportDownloadUrl
+      summary: 授权下载导出文件
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DownloadUrl'
+
+  /integrations/finance/events:
+    post:
+      tags: [integrations]
+      operationId: receiveFinanceEvent
+      summary: 接收财务系统签名事件
+      security: []
+      parameters:
+        - name: X-Event-Id
+          in: header
+          required: true
+          schema:
+            type: string
+        - name: X-Timestamp
+          in: header
+          required: true
+          schema:
+            type: string
+        - name: X-Signature
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FinanceEvent'
+      responses:
+        '202':
+          description: Accepted
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    ResourceId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    CaseId:
+      name: caseId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: 关键命令幂等键，UUID 或等长随机字符串，24 小时内有效
+      schema:
+        type: string
+        minLength: 16
+        maxLength: 128
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: 聚合版本，例如 "17"
+      schema:
+        type: string
+    Page:
+      name: page
+      in: query
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    Size:
+      name: size
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    Sort:
+      name: sort
+      in: query
+      schema:
+        type: string
+        example: updatedAt,desc
+    Cursor:
+      name: cursor
+      in: query
+      schema:
+        type: string
+
+  headers:
+    ETag:
+      description: 当前聚合版本
+      schema:
+        type: string
+    XTraceId:
+      description: 请求追踪 ID
+      schema:
+        type: string
+
+  responses:
+    Unauthorized:
+      description: 未认证
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Forbidden:
+      description: 无权限
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotFound:
+      description: 不存在
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Conflict:
+      description: 状态、版本或幂等冲突
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unprocessable:
+      description: 业务校验失败
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+
+  schemas:
+    Decimal:
+      type: string
+      pattern: '^-?[0-9]+(\.[0-9]+)?$'
+      example: '12345.6700'
+    Money:
+      type: object
+      required: [amount, currency]
+      properties:
+        amount:
+          $ref: '#/components/schemas/Decimal'
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+    Problem:
+      type: object
+      required: [type, title, status, code, traceId]
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+        status:
+          type: integer
+        code:
+          type: string
+          example: STATE_CONFLICT
+        detail:
+          type: string
+        instance:
+          type: string
+        traceId:
+          type: string
+        fieldErrors:
+          type: array
+          items:
+            $ref: '#/components/schemas/FieldError'
+        details:
+          type: object
+          additionalProperties: true
+    FieldError:
+      type: object
+      required: [field, message]
+      properties:
+        field:
+          type: string
+        code:
+          type: string
+        message:
+          type: string
+    PageMeta:
+      type: object
+      required: [page, size]
+      properties:
+        page:
+          type: integer
+        size:
+          type: integer
+        totalElements:
+          type: integer
+          format: int64
+        nextCursor:
+          type: string
+          nullable: true
+    ActionRequest:
+      type: object
+      properties:
+        reason:
+          type: string
+          maxLength: 2000
+        comment:
+          type: string
+          maxLength: 2000
+    CurrentUser:
+      type: object
+      required: [id, displayName, email, orgIds, roles, permissions]
+      properties:
+        id:
+          type: string
+          format: uuid
+        displayName:
+          type: string
+        email:
+          type: string
+          format: email
+        orgIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+        deptIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+        roles:
+          type: array
+          items:
+            type: string
+        permissions:
+          type: array
+          items:
+            type: string
+    Supplier:
+      type: object
+      required: [id, externalId, code, name, status, syncedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        externalId:
+          type: string
+        code:
+          type: string
+        name:
+          type: string
+        status:
+          type: string
+          enum: [ACTIVE, INACTIVE, BLACKLISTED]
+        unifiedCreditCode:
+          type: string
+          nullable: true
+        contacts:
+          type: array
+          items:
+            type: object
+            properties:
+              name:
+                type: string
+              email:
+                type: string
+                format: email
+              phone:
+                type: string
+        syncedAt:
+          type: string
+          format: date-time
+    SupplierImportRequest:
+      type: object
+      required: [syncedAt, suppliers]
+      properties:
+        syncedAt:
+          type: string
+          format: date-time
+        suppliers:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/SupplierImportItem'
+    SupplierImportItem:
+      type: object
+      required: [externalId, code, name, status]
+      properties:
+        externalId:
+          type: string
+        code:
+          type: string
+        name:
+          type: string
+        status:
+          type: string
+          enum: [ACTIVE, INACTIVE, BLACKLISTED]
+        unifiedCreditCode:
+          type: string
+          nullable: true
+        contacts:
+          type: array
+          items:
+            type: object
+            properties:
+              name:
+                type: string
+              email:
+                type: string
+                format: email
+              phone:
+                type: string
+    PurchaseRequestSummary:
+      type: object
+      required: [id, number, title, status, methodCode, totalAmount, version]
+      properties:
+        id:
+          type: string
+          format: uuid
+        number:
+          type: string
+        title:
+          type: string
+        orgId:
+          type: string
+          format: uuid
+        deptId:
+          type: string
+          format: uuid
+        applicantId:
+          type: string
+          format: uuid
+        methodCode:
+          type: string
+          enum: [RFQ, SOLE_SOURCE]
+        status:
+          type: string
+          enum: [DRAFT, SUBMITTED, IN_PROGRESS, COMPLETED, CANCELLED]
+        materialReviewStatus:
+          $ref: '#/components/schemas/MaterialStatus'
+        totalAmount:
+          $ref: '#/components/schemas/Money'
+        needByDate:
+          type: string
+          format: date
+        updatedAt:
+          type: string
+          format: date-time
+        version:
+          type: integer
+    PurchaseRequestCreate:
+      type: object
+      required: [title, orgId, deptId, methodCode, currency, needByDate, lines]
+      properties:
+        title:
+          type: string
+          maxLength: 200
+        orgId:
+          type: string
+          format: uuid
+        deptId:
+          type: string
+          format: uuid
+        projectCode:
+          type: string
+          nullable: true
+        costCenter:
+          type: string
+          nullable: true
+        methodCode:
+          type: string
+          enum: [RFQ, SOLE_SOURCE]
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+        needByDate:
+          type: string
+          format: date
+        budgetNote:
+          type: string
+          nullable: true
+        soleSourceReasonType:
+          type: string
+          nullable: true
+        lines:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/PurchaseRequestLine'
+        attachmentIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+    PurchaseRequestLine:
+      type: object
+      required: [lineNo, description, quantity, uomCode, unitPrice]
+      properties:
+        lineNo:
+          type: integer
+        categoryId:
+          type: string
+          format: uuid
+          nullable: true
+        description:
+          type: string
+        specification:
+          type: string
+          nullable: true
+        quantity:
+          $ref: '#/components/schemas/Decimal'
+        uomCode:
+          type: string
+        unitPrice:
+          $ref: '#/components/schemas/Decimal'
+        taxRate:
+          $ref: '#/components/schemas/Decimal'
+    PurchaseRequestDetail:
+      allOf:
+        - $ref: '#/components/schemas/PurchaseRequestSummary'
+        - type: object
+          required: [lines, allowedActions]
+          properties:
+            applicantName:
+              type: string
+            lines:
+              type: array
+              items:
+                $ref: '#/components/schemas/PurchaseRequestLine'
+            caseId:
+              type: string
+              format: uuid
+              nullable: true
+            allowedActions:
+              type: array
+              items:
+                type: string
+            attachments:
+              type: array
+              items:
+                $ref: '#/components/schemas/AttachmentRef'
+    MaterialStatus:
+      type: string
+      enum: [NOT_REQUIRED, DRAFT, PENDING_UPLOAD, PENDING_REVIEW, APPROVED, RETURNED]
+    MaterialReviewSummary:
+      type: object
+      required: [id, subjectType, subjectId, stageCode, status, version]
+      properties:
+        id:
+          type: string
+          format: uuid
+        subjectType:
+          type: string
+          example: PURCHASE_REQUEST
+        subjectId:
+          type: string
+          format: uuid
+        subjectVersion:
+          type: integer
+        stageCode:
+          type: string
+        reviewType:
+          type: string
+        status:
+          $ref: '#/components/schemas/MaterialStatus'
+        currentVersion:
+          type: integer
+        reviewerId:
+          type: string
+          format: uuid
+          nullable: true
+        submittedBy:
+          type: string
+          format: uuid
+          nullable: true
+        submittedAt:
+          type: string
+          format: date-time
+          nullable: true
+        version:
+          type: integer
+    MaterialReviewDetail:
+      allOf:
+        - $ref: '#/components/schemas/MaterialReviewSummary'
+        - type: object
+          properties:
+            context:
+              type: object
+              additionalProperties: true
+            versions:
+              type: array
+              items:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  versionNo:
+                    type: integer
+                  status:
+                    type: string
+                  note:
+                    type: string
+                  files:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AttachmentRef'
+            actions:
+              type: array
+              items:
+                type: object
+                properties:
+                  action:
+                    type: string
+                  actorId:
+                    type: string
+                    format: uuid
+                  comment:
+                    type: string
+                  materialVersionId:
+                    type: string
+                    format: uuid
+                  occurredAt:
+                    type: string
+                    format: date-time
+            allowedActions:
+              type: array
+              items:
+                type: string
+    MaterialVersionCreate:
+      type: object
+      required: [attachmentIds]
+      properties:
+        attachmentIds:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            format: uuid
+        externalApprovalRef:
+          type: string
+          nullable: true
+        note:
+          type: string
+          maxLength: 2000
+    MaterialActionRequest:
+      type: object
+      required: [materialVersionId]
+      properties:
+        materialVersionId:
+          type: string
+          format: uuid
+        comment:
+          type: string
+          maxLength: 2000
+        newReviewerId:
+          type: string
+          format: uuid
+          nullable: true
+        reason:
+          type: string
+          maxLength: 2000
+    UploadIntentRequest:
+      type: object
+      required: [fileName, contentType, sizeBytes, sha256]
+      properties:
+        fileName:
+          type: string
+          maxLength: 255
+        contentType:
+          type: string
+        sizeBytes:
+          type: integer
+          format: int64
+        sha256:
+          type: string
+          pattern: '^[a-fA-F0-9]{64}$'
+        subjectType:
+          type: string
+          nullable: true
+        subjectId:
+          type: string
+          format: uuid
+          nullable: true
+        fileRole:
+          type: string
+          nullable: true
+    UploadIntent:
+      type: object
+      required: [attachmentId, uploadUrl, expiresAt]
+      properties:
+        attachmentId:
+          type: string
+          format: uuid
+        uploadUrl:
+          type: string
+          format: uri
+        requiredHeaders:
+          type: object
+          additionalProperties:
+            type: string
+        expiresAt:
+          type: string
+          format: date-time
+    Attachment:
+      type: object
+      required: [id, fileName, contentType, sizeBytes, sha256, scanStatus]
+      properties:
+        id:
+          type: string
+          format: uuid
+        fileName:
+          type: string
+        contentType:
+          type: string
+        sizeBytes:
+          type: integer
+          format: int64
+        sha256:
+          type: string
+        scanStatus:
+          type: string
+          enum: [PENDING, UPLOADED, SCANNING, CLEAN, INFECTED, REJECTED, REVOKED]
+        createdAt:
+          type: string
+          format: date-time
+    AttachmentRef:
+      type: object
+      required: [id, fileName, scanStatus]
+      properties:
+        id:
+          type: string
+          format: uuid
+        fileName:
+          type: string
+        sha256:
+          type: string
+        scanStatus:
+          type: string
+        fileRole:
+          type: string
+    DownloadUrl:
+      type: object
+      required: [url, expiresAt]
+      properties:
+        url:
+          type: string
+          format: uri
+        expiresAt:
+          type: string
+          format: date-time
+    CaseSummary:
+      type: object
+      required: [id, number, requestId, methodCode, status, currentStage, totalAmount]
+      properties:
+        id:
+          type: string
+          format: uuid
+        number:
+          type: string
+        requestId:
+          type: string
+          format: uuid
+        title:
+          type: string
+        methodCode:
+          type: string
+        status:
+          type: string
+          enum: [PREPARING, SOURCING, QUOTING, EVALUATING, PENDING_AWARD_MATERIALS, AWARDED, ORDERING, FULFILLING, PENDING_CLOSE, CLOSED, FAILED, CANCELLED]
+        currentStage:
+          type: string
+        stageGateResult:
+          type: string
+          enum: [PASS, RISK, BLOCKED]
+        totalAmount:
+          $ref: '#/components/schemas/Money'
+        awardedAmount:
+          $ref: '#/components/schemas/Money'
+        materialStatus:
+          $ref: '#/components/schemas/MaterialStatus'
+        updatedAt:
+          type: string
+          format: date-time
+    CaseDetail:
+      allOf:
+        - $ref: '#/components/schemas/CaseSummary'
+        - type: object
+          properties:
+            stages:
+              type: array
+              items:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  status:
+                    type: string
+                  gateResult:
+                    type: string
+                  enteredAt:
+                    type: string
+                    format: date-time
+            orders:
+              type: array
+              items:
+                $ref: '#/components/schemas/OrderSummary'
+            finance:
+              $ref: '#/components/schemas/FinanceSummary'
+            risks:
+              type: array
+              items:
+                type: string
+            allowedActions:
+              type: array
+              items:
+                type: string
+    TimelineEvent:
+      type: object
+      required: [id, eventType, occurredAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        eventType:
+          type: string
+        actorId:
+          type: string
+          format: uuid
+          nullable: true
+        summary:
+          type: string
+        payload:
+          type: object
+          additionalProperties: true
+        occurredAt:
+          type: string
+          format: date-time
+    CaseCapabilities:
+      type: object
+      required: [methodCode, strategyVersion, slots, allowedActions]
+      properties:
+        methodCode:
+          type: string
+        strategyVersion:
+          type: string
+        slots:
+          type: array
+          items:
+            type: string
+        allowedActions:
+          type: array
+          items:
+            type: string
+        risks:
+          type: array
+          items:
+            type: string
+    ComparisonView:
+      type: object
+      required: [fxLockedAt, rows]
+      properties:
+        fxLockedAt:
+          type: string
+          format: date-time
+        rows:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+    SoleSource:
+      type: object
+      required: [reasonType, irreplaceableReason, alternativeAnalysis, supplierId, priceEvidence]
+      properties:
+        reasonType:
+          type: string
+          enum: [PATENT, EXCLUSIVE, CONTINUITY, EMERGENCY, QUALIFICATION, OTHER]
+        otherReason:
+          type: string
+          nullable: true
+        irreplaceableReason:
+          type: string
+        alternativeAnalysis:
+          type: string
+        supplierId:
+          type: string
+          format: uuid
+        priceEvidence:
+          type: array
+          items:
+            type: object
+            properties:
+              type:
+                type: string
+              source:
+                type: string
+              amount:
+                $ref: '#/components/schemas/Decimal'
+              currency:
+                type: string
+              evidenceAttachmentId:
+                type: string
+                format: uuid
+        version:
+          type: integer
+    EvaluationCreate:
+      type: object
+      required: [scope, conclusion, recommendation]
+      properties:
+        scope:
+          type: object
+          additionalProperties: true
+        conclusion:
+          type: string
+        risk:
+          type: string
+        recommendation:
+          type: string
+        attachmentIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+    AwardCreate:
+      type: object
+      required: [awardType, currency, selectionReason, lines]
+      properties:
+        awardType:
+          type: string
+          enum: [WHOLE, BY_LINE]
+        currency:
+          type: string
+        selectionReason:
+          type: string
+        nonLowestReason:
+          type: string
+          nullable: true
+        riskMitigation:
+          type: string
+          nullable: true
+        lines:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/AwardLineCreate'
+    AwardLineCreate:
+      type: object
+      required: [requestLineId, supplierId, quantity, unitPrice, sourceType]
+      properties:
+        requestLineId:
+          type: string
+          format: uuid
+        quoteLineId:
+          type: string
+          format: uuid
+          nullable: true
+        soleSourcePriceLineId:
+          type: string
+          format: uuid
+          nullable: true
+        supplierId:
+          type: string
+          format: uuid
+        quantity:
+          $ref: '#/components/schemas/Decimal'
+        unitPrice:
+          $ref: '#/components/schemas/Decimal'
+        taxRate:
+          $ref: '#/components/schemas/Decimal'
+        sourceType:
+          type: string
+          enum: [QUOTE, SOLE_SOURCE]
+        nonLowestReason:
+          type: string
+          nullable: true
+    AwardDetail:
+      type: object
+      required: [id, caseId, status, totalAmount, lines, version]
+      properties:
+        id:
+          type: string
+          format: uuid
+        caseId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [DRAFT, SUBMITTED, LOCKED, SUPERSEDED, CANCELLED]
+        versionNo:
+          type: integer
+        totalAmount:
+          $ref: '#/components/schemas/Money'
+        materialStatus:
+          $ref: '#/components/schemas/MaterialStatus'
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/AwardLineCreate'
+        risks:
+          type: array
+          items:
+            type: string
+        version:
+          type: integer
+    RfqSummary:
+      type: object
+      required: [id, caseId, roundNo, status, deadlineAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        caseId:
+          type: string
+          format: uuid
+        roundNo:
+          type: integer
+        status:
+          type: string
+          enum: [DRAFT, ISSUED, CLOSED, EVALUATING, COMPLETED, FAILED, CANCELLED]
+        deadlineAt:
+          type: string
+          format: date-time
+        invitedCount:
+          type: integer
+        effectiveQuoteCount:
+          type: integer
+        gateResult:
+          type: string
+          enum: [PASS, RISK, BLOCKED]
+    RfqCreate:
+      type: object
+      required: [deadlineAt, currency, lines]
+      properties:
+        deadlineAt:
+          type: string
+          format: date-time
+        currency:
+          type: string
+        taxBasis:
+          type: string
+          enum: [TAX_INCLUSIVE, TAX_EXCLUSIVE]
+        paymentTerms:
+          type: string
+        deliveryTerms:
+          type: string
+        note:
+          type: string
+        lines:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [requestLineId, quantity, specification]
+            properties:
+              requestLineId:
+                type: string
+                format: uuid
+              quantity:
+                $ref: '#/components/schemas/Decimal'
+              specification:
+                type: string
+    RfqDetail:
+      allOf:
+        - $ref: '#/components/schemas/RfqSummary'
+        - type: object
+          properties:
+            suppliers:
+              type: array
+              items:
+                type: object
+                properties:
+                  supplierId:
+                    type: string
+                    format: uuid
+                  supplierName:
+                    type: string
+                  inviteStatus:
+                    type: string
+                  responseStatus:
+                    type: string
+            lines:
+              type: array
+              items:
+                type: object
+                additionalProperties: true
+            allowedActions:
+              type: array
+              items:
+                type: string
+    SupplierInviteRequest:
+      type: object
+      required: [supplierIds]
+      properties:
+        supplierIds:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            format: uuid
+        reason:
+          type: string
+    QuoteSummary:
+      type: object
+      required: [id, rfqId, supplierId, versionNo, status, effective, totalAmount]
+      properties:
+        id:
+          type: string
+          format: uuid
+        rfqId:
+          type: string
+          format: uuid
+        supplierId:
+          type: string
+          format: uuid
+        externalQuoteNo:
+          type: string
+        versionNo:
+          type: integer
+        status:
+          type: string
+          enum: [DRAFT, SUBMITTED, SUPERSEDED, WITHDRAWN, INVALID, SELECTED, NOT_SELECTED]
+        effective:
+          type: boolean
+        totalAmount:
+          $ref: '#/components/schemas/Money'
+        baseAmount:
+          $ref: '#/components/schemas/Money'
+        exchangeRate:
+          $ref: '#/components/schemas/Decimal'
+        exchangeRateDate:
+          type: string
+          format: date
+    QuoteImportRequest:
+      type: object
+      required: [rfqId, supplierId, externalQuoteNo, quoteDate, currency, attachmentId, lines]
+      properties:
+        rfqId:
+          type: string
+          format: uuid
+        supplierId:
+          type: string
+          format: uuid
+        externalQuoteNo:
+          type: string
+        quoteDate:
+          type: string
+          format: date
+        validUntil:
+          type: string
+          format: date
+          nullable: true
+        currency:
+          type: string
+        exchangeRate:
+          $ref: '#/components/schemas/Decimal'
+        exchangeRateDate:
+          type: string
+          format: date
+          nullable: true
+        exchangeRateEvidenceId:
+          type: string
+          format: uuid
+          nullable: true
+        attachmentId:
+          type: string
+          format: uuid
+        paymentTerms:
+          type: string
+        deliveryTerms:
+          type: string
+        expectedDeliveryDate:
+          type: string
+          format: date
+        lines:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/QuoteLineInput'
+    QuoteLineInput:
+      type: object
+      required: [rfqLineId, quantity, unitPrice, taxRate, compliance]
+      properties:
+        rfqLineId:
+          type: string
+          format: uuid
+        quantity:
+          $ref: '#/components/schemas/Decimal'
+        unitPrice:
+          $ref: '#/components/schemas/Decimal'
+        taxRate:
+          $ref: '#/components/schemas/Decimal'
+        leadTimeDays:
+          type: integer
+        compliance:
+          type: string
+          enum: [COMPLIANT, PARTIALLY_COMPLIANT, NON_COMPLIANT]
+        deviationNote:
+          type: string
+          nullable: true
+    QuoteDetail:
+      allOf:
+        - $ref: '#/components/schemas/QuoteSummary'
+        - type: object
+          properties:
+            lines:
+              type: array
+              items:
+                $ref: '#/components/schemas/QuoteLineInput'
+            invalidationReason:
+              type: string
+              nullable: true
+            attachment:
+              $ref: '#/components/schemas/AttachmentRef'
+    OrderSummary:
+      type: object
+      required: [id, number, caseId, supplierId, status, totalAmount]
+      properties:
+        id:
+          type: string
+          format: uuid
+        number:
+          type: string
+        caseId:
+          type: string
+          format: uuid
+        supplierId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [DRAFT, ISSUED, CLOSED, CANCELLED]
+        acceptanceStatus:
+          type: string
+          enum: [NOT_STARTED, PARTIAL, COMPLETED, EXCEPTION]
+        materialStatus:
+          $ref: '#/components/schemas/MaterialStatus'
+        invoiceStatus:
+          type: string
+          enum: [NOT_RECORDED, PENDING, POSTED, VOIDED]
+        paymentStatus:
+          type: string
+          enum: [NOT_RECORDED, PENDING, PAID, FAILED, REFUNDED]
+        totalAmount:
+          $ref: '#/components/schemas/Money'
+        expectedDeliveryDate:
+          type: string
+          format: date
+    OrderUpdate:
+      type: object
+      required: [expectedDeliveryDate, paymentTerms, deliveryLocation]
+      properties:
+        expectedDeliveryDate:
+          type: string
+          format: date
+        paymentTerms:
+          type: string
+        deliveryLocation:
+          type: string
+        contact:
+          type: string
+        contractReference:
+          type: string
+          nullable: true
+    OrderDetail:
+      allOf:
+        - $ref: '#/components/schemas/OrderSummary'
+        - type: object
+          properties:
+            lines:
+              type: array
+              items:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  awardLineId:
+                    type: string
+                    format: uuid
+                  sourceLineId:
+                    type: string
+                    format: uuid
+                  requestLineId:
+                    type: string
+                    format: uuid
+                  quantity:
+                    $ref: '#/components/schemas/Decimal'
+                  unitPrice:
+                    $ref: '#/components/schemas/Decimal'
+            sourceChain:
+              type: array
+              items:
+                type: object
+                additionalProperties: true
+            finance:
+              $ref: '#/components/schemas/FinanceSummary'
+    AcceptanceSummary:
+      type: object
+      required: [id, number, orderId, status]
+      properties:
+        id:
+          type: string
+          format: uuid
+        number:
+          type: string
+        orderId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [DRAFT, SUBMITTED, EXCEPTION_PENDING, VOIDED]
+        acceptanceDate:
+          type: string
+          format: date
+        overallResult:
+          type: string
+          enum: [PASSED, PARTIAL, FAILED]
+    AcceptanceCreate:
+      type: object
+      required: [acceptanceType, acceptanceDate, overallResult, lines]
+      properties:
+        acceptanceType:
+          type: string
+          enum: [GOODS_ARRIVAL, SERVICE_COMPLETION, PARTIAL_GOODS, PARTIAL_SERVICE]
+        acceptanceDate:
+          type: string
+          format: date
+        overallResult:
+          type: string
+          enum: [PASSED, PARTIAL, FAILED]
+        note:
+          type: string
+        attachmentIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+        lines:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [orderLineId, quantity, acceptedQty, rejectedQty]
+            properties:
+              orderLineId:
+                type: string
+                format: uuid
+              quantity:
+                $ref: '#/components/schemas/Decimal'
+              acceptedQty:
+                $ref: '#/components/schemas/Decimal'
+              rejectedQty:
+                $ref: '#/components/schemas/Decimal'
+              discrepancyType:
+                type: string
+                nullable: true
+              note:
+                type: string
+    AcceptanceDetail:
+      allOf:
+        - $ref: '#/components/schemas/AcceptanceSummary'
+        - type: object
+          properties:
+            lines:
+              type: array
+              items:
+                type: object
+                additionalProperties: true
+            discrepancies:
+              type: array
+              items:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  type:
+                    type: string
+                  status:
+                    type: string
+                  resolution:
+                    type: string
+    DiscrepancyResolution:
+      type: object
+      required: [resolutionType, conclusion]
+      properties:
+        resolutionType:
+          type: string
+          enum: [REPLENISH, RETURN, ACCEPT_AS_IS, CLOSE]
+        conclusion:
+          type: string
+        attachmentIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+    FinanceSummary:
+      type: object
+      required: [invoiceStatus, paymentStatus]
+      properties:
+        invoiceStatus:
+          type: string
+          enum: [NOT_RECORDED, PENDING, POSTED, VOIDED]
+        paymentStatus:
+          type: string
+          enum: [NOT_RECORDED, PENDING, PAID, FAILED, REFUNDED]
+        invoiceAmount:
+          $ref: '#/components/schemas/Money'
+        paidAmount:
+          $ref: '#/components/schemas/Money'
+        vouchersComplete:
+          type: boolean
+    FinanceDetail:
+      allOf:
+        - $ref: '#/components/schemas/FinanceSummary'
+        - type: object
+          properties:
+            invoices:
+              type: array
+              items:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  status:
+                    type: string
+                  amount:
+                    $ref: '#/components/schemas/Money'
+                  externalRef:
+                    type: string
+                  voucherAttachmentId:
+                    type: string
+                    format: uuid
+                  postedAt:
+                    type: string
+                    format: date-time
+                  sourceType:
+                    type: string
+                    enum: [MANUAL, EXTERNAL_SYNC]
+            payments:
+              type: array
+              items:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  status:
+                    type: string
+                  amount:
+                    $ref: '#/components/schemas/Money'
+                  externalRef:
+                    type: string
+                  voucherAttachmentId:
+                    type: string
+                    format: uuid
+                  paidAt:
+                    type: string
+                    format: date-time
+                  sourceType:
+                    type: string
+                    enum: [MANUAL, EXTERNAL_SYNC]
+    InvoiceCreate:
+      type: object
+      required: [amount, currency, invoiceNo, voucherAttachmentId]
+      properties:
+        amount:
+          $ref: '#/components/schemas/Decimal'
+        currency:
+          type: string
+        invoiceNo:
+          type: string
+        externalRef:
+          type: string
+          nullable: true
+        voucherAttachmentId:
+          type: string
+          format: uuid
+        note:
+          type: string
+    PaymentCreate:
+      type: object
+      required: [amount, currency, voucherAttachmentId]
+      properties:
+        amount:
+          $ref: '#/components/schemas/Decimal'
+        currency:
+          type: string
+        externalRef:
+          type: string
+          nullable: true
+        voucherAttachmentId:
+          type: string
+          format: uuid
+        note:
+          type: string
+    FinanceActionRequest:
+      type: object
+      required: [voucherAttachmentId, occurredAt]
+      properties:
+        voucherAttachmentId:
+          type: string
+          format: uuid
+        occurredAt:
+          type: string
+          format: date-time
+        externalRef:
+          type: string
+          nullable: true
+        reason:
+          type: string
+          nullable: true
+    CloseCheck:
+      type: object
+      required: [gateResult, checkedAt, blockers, risks, snapshotHash]
+      properties:
+        gateResult:
+          type: string
+          enum: [PASS, RISK, BLOCKED]
+        checkedAt:
+          type: string
+          format: date-time
+        blockers:
+          type: array
+          items:
+            $ref: '#/components/schemas/CloseCheckItem'
+        risks:
+          type: array
+          items:
+            $ref: '#/components/schemas/CloseCheckItem'
+        snapshotHash:
+          type: string
+    CloseCheckItem:
+      type: object
+      required: [code, title, resolutionPath]
+      properties:
+        code:
+          type: string
+        title:
+          type: string
+        subjectType:
+          type: string
+        subjectId:
+          type: string
+          format: uuid
+        resolutionPath:
+          type: string
+    ClosureCreate:
+      type: object
+      required: [result, conclusion, deliveryPerformance, qualityPerformance, checkSnapshotHash]
+      properties:
+        result:
+          type: string
+          enum: [COMPLETED, PARTIAL, TERMINATED]
+        conclusion:
+          type: string
+        deliveryPerformance:
+          type: string
+          enum: [ON_TIME, DELAYED, PARTIAL, NOT_DELIVERED]
+        qualityPerformance:
+          type: string
+          enum: [QUALIFIED, PARTIALLY_QUALIFIED, UNQUALIFIED, PENDING]
+        followUp:
+          type: string
+          nullable: true
+        attachmentIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+        checkSnapshotHash:
+          type: string
+    Closure:
+      type: object
+      required: [id, caseId, result, closedAt, snapshotHash]
+      properties:
+        id:
+          type: string
+          format: uuid
+        caseId:
+          type: string
+          format: uuid
+        result:
+          type: string
+        conclusion:
+          type: string
+        closedBy:
+          type: string
+          format: uuid
+        closedAt:
+          type: string
+          format: date-time
+        snapshotHash:
+          type: string
+    AuditEvent:
+      type: object
+      required: [id, action, aggregateType, aggregateId, occurredAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        traceId:
+          type: string
+        actorId:
+          type: string
+          format: uuid
+          nullable: true
+        action:
+          type: string
+        aggregateType:
+          type: string
+        aggregateId:
+          type: string
+          format: uuid
+        before:
+          type: object
+          additionalProperties: true
+          nullable: true
+        after:
+          type: object
+          additionalProperties: true
+          nullable: true
+        reason:
+          type: string
+          nullable: true
+        occurredAt:
+          type: string
+          format: date-time
+    ExportCreate:
+      type: object
+      required: [exportType, filter]
+      properties:
+        exportType:
+          type: string
+          enum: [CASE_LIST, ORDER_LIST, MATERIAL_REVIEW_LIST, FINANCE_LIST, CASE_AUDIT]
+        filter:
+          type: object
+          additionalProperties: true
+        format:
+          type: string
+          enum: [XLSX, CSV]
+    ExportJob:
+      type: object
+      required: [id, exportType, status, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        exportType:
+          type: string
+        status:
+          type: string
+          enum: [QUEUED, RUNNING, COMPLETED, FAILED, EXPIRED]
+        recordCount:
+          type: integer
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: string
+          format: date-time
+          nullable: true
+        errorMessage:
+          type: string
+          nullable: true
+    FinanceEvent:
+      type: object
+      required: [eventId, eventType, orderNumber, amount, currency, occurredAt]
+      properties:
+        eventId:
+          type: string
+        eventType:
+          type: string
+          enum: [INVOICE_PENDING, INVOICE_POSTED, INVOICE_VOIDED, PAYMENT_PENDING, PAYMENT_PAID, PAYMENT_FAILED, PAYMENT_REFUNDED]
+        orderNumber:
+          type: string
+        invoiceNo:
+          type: string
+          nullable: true
+        paymentNo:
+          type: string
+          nullable: true
+        amount:
+          $ref: '#/components/schemas/Decimal'
+        currency:
+          type: string
+        baseAmount:
+          $ref: '#/components/schemas/Decimal'
+          nullable: true
+        externalRef:
+          type: string
+        voucherAttachmentId:
+          type: string
+          format: uuid
+          nullable: true
+        voucherExternalRef:
+          type: string
+          nullable: true
+          description: 外部系统不可变凭证引用；与 voucherAttachmentId 至少提供一项
+        occurredAt:
+          type: string
+          format: date-time

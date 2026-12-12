@@ -1,0 +1,25 @@
+name: caigou
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    pull_policy: missing
+    container_name: caigou-postgres
+    environment:
+      POSTGRES_USER: caigou
+      POSTGRES_PASSWORD: caigou
+      POSTGRES_DB: caigou
+    ports:
+      - "${CAIGOU_POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U caigou -d caigou"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    restart: unless-stopped
+
+volumes:
+  postgres-data:

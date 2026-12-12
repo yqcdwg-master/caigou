@@ -1,0 +1,114 @@
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+
+if __package__ in {None, ""}:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from agent_bridge import core
+else:
+    from . import core
+
+
+def _read_prompt(args: argparse.Namespace) -> str:
+    if args.prompt_file:
+        path = Path(str(args.prompt_file)).expanduser()
+        return path.read_text(encoding="utf-8")
+    if args.prompt:
+        return str(args.prompt)
+    raise SystemExit("必须提供 --prompt 或 --prompt-file。")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Claude Code 本地任务桥")
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    submit = subparsers.add_parser("submit", help="提交任务并立即返回任务号")
+    submit.add_argument("--title", required=True)
+    submit.add_argument("--prompt")
+    submit.add_argument("--prompt-file")
+    submit.add_argument("--cwd")
+    submit.add_argument("--model")
+    submit.add_argument("--max-budget-usd", type=float)
+    submit.add_argument("--allowed-tools", nargs="+")
+    submit.add_argument("--permission-mode", default="acceptEdits")
+    submit.add_argument("--resume-session-id")
+    submit.add_argument("--no-start", action="store_true", help="只创建任务，不启动 runner")
+    submit.add_argument("--json", action="store_true")
+
+    status = subparsers.add_parser("status", help="查询任务状态")
+    status.add_argument("job_id")
+    status.add_argument("--json", action="store_true")
+
+    result = subparsers.add_parser("result", help="获取任务结果全文")
+    result.add_argument("job_id")
+
+    listing = subparsers.add_parser("list", help="列出最近任务")
+    listing.add_argument("--limit", type=int, default=20)
+    listing.add_argument("--json", action="store_true")
+
+    cancel = subparsers.add_parser("cancel", help="取消任务")
+    cancel.add_argument("job_id")
+
+    wait = subparsers.add_parser("wait", help="有上限地等待任务结束")
+    wait.add_argument("job_id")
+    wait.add_argument("--timeout", type=float, default=60.0)
+    wait.add_argument("--interval", type=float, default=2.0)
+    wait.add_argument("--json", action="store_true")
+    return parser
+
+
+def main() -> int:
+    args = build_parser().parse_args()
+    try:
+        if args.command == "submit":
+            status = core.submit_task(
+                title=args.title,
+                prompt=_read_prompt(args),
+                cwd=args.cwd,
+                model=args.model,
+                max_budget_usd=args.max_budget_usd,
+                allowed_tools=args.allowed_tools,
+                permission_mode=args.permission_mode,
+                resume_session_id=args.resume_session_id,
+                start=not args.no_start,
+            )
+        elif args.command == "status":
+            status = core.get_status(args.job_id)
+        elif args.command == "result":
+            payload = core.get_result(args.job_id)
+            print(json.dumps(payload, ensure_ascii=False, indent=2))
+            return 0 if payload["status"].get("status") == "SUCCEEDED" else 1
+        elif args.command == "list":
+            statuses = core.list_tasks(limit=args.limit)
+            if args.json:
+                print(json.dumps(statuses, ensure_ascii=False, indent=2))
+            else:
+                print("\n".join(core.format_status(item) for item in statuses) or "暂无任务")
+            return 0
+        elif args.command == "cancel":
+            status = core.cancel_task(args.job_id)
+        elif args.command == "wait":
+            status = core.wait_until_terminal(
+                args.job_id, timeout_seconds=args.timeout, interval_seconds=args.interval
+            )
+        else:
+            raise SystemExit(f"未知命令: {args.command}")
+    except KeyError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+
+    if args.json:
+        print(json.dumps(status, ensure_ascii=False, indent=2))
+    else:
+        print(core.format_status(status))
+    if args.command in {"status", "wait"}:
+        return 0 if status.get("status") in core.TERMINAL_STATUSES else 3
+    return 0 if status.get("status") != "FAILED" else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
