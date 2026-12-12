@@ -4,9 +4,14 @@ import os
 import signal
 import subprocess
 import sys
+import threading
+import time
 from typing import Any, cast
 
 from . import core
+
+
+TERMINATE_GRACE_SECONDS = 2.0
 
 
 def _command(request: dict[str, Any]) -> list[str]:
@@ -19,7 +24,7 @@ def _command(request: dict[str, Any]) -> list[str]:
         "--permission-mode",
         request.get("permission_mode") or "acceptEdits",
         "--append-system-prompt",
-        core.EMPLOYEE_SYSTEM_PROMPT,
+        request.get("system_prompt") or core.EMPLOYEE_SYSTEM_PROMPT,
     ]
     if request.get("resume_session_id"):
         command.extend(["--resume", request["resume_session_id"]])
@@ -52,7 +57,7 @@ def run_job(job_id: str) -> dict[str, Any]:
 
     def stop(signum: int, _frame: Any) -> None:
         if process is not None and process.poll() is None:
-            process.terminate()
+            terminate_process_group(process)
         latest = core.read_json(job / "status.json", {})
         if latest.get("status") != "CANCELLED":
             latest.update(
@@ -88,7 +93,10 @@ def run_job(job_id: str) -> dict[str, Any]:
                 text=True,
                 bufsize=1,
                 env=environment,
+                start_new_session=True,
             )
+            status["claude_pid"] = process.pid
+            core.write_json(job / "status.json", status)
             assert process.stdin is not None
             assert process.stdout is not None
             try:
@@ -96,10 +104,15 @@ def run_job(job_id: str) -> dict[str, Any]:
                 process.stdin.close()
             except BrokenPipeError:
                 pass
-            for line in process.stdout:
-                events.write(line)
-                events.flush()
-            exit_code = process.wait()
+            timer = _start_timeout_watchdog(job, request, process)
+            try:
+                for line in process.stdout:
+                    events.write(line)
+                    events.flush()
+                exit_code = process.wait()
+            finally:
+                if timer is not None:
+                    timer.cancel()
     except FileNotFoundError as exc:
         status.update(
             {
@@ -112,7 +125,7 @@ def run_job(job_id: str) -> dict[str, Any]:
         return status
 
     status = cast(dict[str, Any], core.read_json(job / "status.json"))
-    if status.get("status") == "CANCELLED":
+    if status.get("status") in {"CANCELLED", "TIMED_OUT"}:
         return status
     status["exit_code"] = exit_code
     final = core.find_final_event(job)
@@ -131,6 +144,53 @@ def run_job(job_id: str) -> dict[str, Any]:
         )
     core.write_json(job / "status.json", status)
     return status
+
+
+def _start_timeout_watchdog(
+    job: Any,
+    request: dict[str, Any],
+    process: subprocess.Popen[str],
+) -> threading.Timer | None:
+    timeout = request.get("timeout_seconds")
+    if isinstance(timeout, bool) or not isinstance(timeout, int) or timeout <= 0:
+        return None
+
+    def on_timeout() -> None:
+        if process.poll() is not None:
+            return
+        latest = core.read_json(job / "status.json", {})
+        if latest.get("status") not in core.TERMINAL_STATUSES:
+            latest.update(
+                {
+                    "status": "TIMED_OUT",
+                    "finished_at": core.now(),
+                    "error": f"执行超过 {timeout} 秒，已终止 Claude 进程组。",
+                    "exit_code": -signal.SIGKILL,
+                }
+            )
+            core.write_json(job / "status.json", latest)
+        terminate_process_group(process)
+
+    timer = threading.Timer(float(timeout), on_timeout)
+    timer.daemon = True
+    timer.start()
+    return timer
+
+
+def terminate_process_group(process: subprocess.Popen[str]) -> None:
+    try:
+        os.killpg(os.getpgid(process.pid), signal.SIGTERM)
+    except ProcessLookupError:
+        return
+    deadline = time.monotonic() + TERMINATE_GRACE_SECONDS
+    while time.monotonic() < deadline:
+        if process.poll() is not None:
+            return
+        time.sleep(0.1)
+    try:
+        os.killpg(os.getpgid(process.pid), signal.SIGKILL)
+    except ProcessLookupError:
+        pass
 
 
 def main() -> int:

@@ -230,6 +230,13 @@ def submit_task(
     permission_mode: str = "acceptEdits",
     resume_session_id: str | None = None,
     start: bool = True,
+    role: str | None = None,
+    delivery_id: str | None = None,
+    worktree: str | Path | None = None,
+    branch: str | None = None,
+    base_sha: str | None = None,
+    timeout_seconds: int | None = None,
+    system_prompt: str | None = None,
 ) -> dict[str, Any]:
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     job_id = f"TASK-{stamp}-{uuid.uuid4().hex[:6]}"
@@ -246,6 +253,13 @@ def submit_task(
         "permission_mode": permission_mode,
         "session_id": str(uuid.uuid4()),
         "resume_session_id": resume_session_id,
+        "role": role,
+        "delivery_id": delivery_id,
+        "worktree": str(Path(worktree).expanduser().resolve()) if worktree else None,
+        "branch": branch,
+        "base_sha": base_sha,
+        "timeout_seconds": timeout_seconds,
+        "system_prompt": system_prompt,
         "created_at": now(),
     }
     write_json(job / "request.json", request)
@@ -260,6 +274,12 @@ def submit_task(
         "cwd": request["cwd"],
         "session_id": request["session_id"],
         "model": model,
+        "role": role,
+        "delivery_id": delivery_id,
+        "worktree": request["worktree"],
+        "branch": branch,
+        "base_sha": base_sha,
+        "timeout_seconds": timeout_seconds,
         "runner_pid": None,
         "exit_code": None,
         "total_cost_usd": None,
@@ -370,6 +390,11 @@ def cancel_task(job_id: str) -> dict[str, Any]:
             os.killpg(os.getpgid(pid), signal.SIGTERM)
         except ProcessLookupError:
             pass
+    delivery_id = status.get("delivery_id")
+    if delivery_id:
+        from agent_bridge import delivery as delivery_module
+
+        delivery_module.cancel_delivery(str(delivery_id))
     return refresh_status(status)
 
 

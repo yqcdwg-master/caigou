@@ -22,7 +22,58 @@ agent_bridge ──launch──▶ runner ──▶ claude -p --output-format st
 - `claude-stderr.log`：Claude Code 错误输出。
 - `runner.log`：runner 自身启动错误。
 
-状态机：`QUEUED → RUNNING → SUCCEEDED | FAILED | CANCELLED`。
+状态机：`QUEUED → RUNNING → SUCCEEDED | FAILED | CANCELLED | TIMED_OUT`。
+
+## 角色、交付与 worktree（MGR-02）
+
+`dispatch` 读取任务契约顶部 HTML 注释中的 TOML 元数据，按 `role` 选择 `pm`、`tl`、`dev`、`qa` 之一的系统提示和工具默认值，并在独立 worktree 中异步执行。
+
+交付状态写入 `.agent-bridge/deliveries/<TASK-ID>/delivery.json`，主要字段：
+
+| 字段 | 说明 |
+| --- | --- |
+| `task_id` | 任务号，与契约和分支一致。 |
+| `role` / `phase` | 最近一次分派的角色与阶段。 |
+| `branch` | 固定为 `task/<TASK-ID>`。 |
+| `worktree` | 该交付独占的 Git worktree；后续角色复用。 |
+| `base_sha` | 首次创建 worktree 时的基线提交。 |
+| `job_ids` | 该交付的所有 bridge job，按时间追加。 |
+| `status` | `ACTIVE`、`CANCELLED`、`CLOSED`。 |
+| `allowed_paths` / `forbidden_paths` | 契约声明的路径边界，用于并发冲突检测。 |
+
+规则：
+
+- worktree 根默认为 `~/.codex/worktrees`，可用 `AGENT_BRIDGE_WORKTREE_ROOT` 覆盖；布局为 `<root>/<TASK-ID>/<repo-name>`。
+- 同一交付的后续角色复用已有分支和 worktree；worktree、分支或 `task_id` 与记录不一致时拒绝分派，不静默覆盖。
+- 同一交付仍存在 `QUEUED`/`RUNNING` job 时拒接下一角色，必须等当前 job 进入终态，避免两个员工同时写同一 worktree。
+- 未被取消/关闭的活动交付最多 2 个；`SUCCEEDED` 但未验收的交付仍占用配额。
+- 新分派的 `allowed_paths` 与任一活动交付重叠时拒绝；目录前缀 `a/` 与其下文件重叠，两个不同精确文件不重叠。
+- `cancel` 取消 job 时会把对应交付置为 `CANCELLED`，释放并发配额。
+- 超过契约 `timeout_seconds` 时终止 Claude 进程组并写入 `TIMED_OUT`；该状态不会被 `refresh_status` 改回 `FAILED`。
+
+## 交付 CLI
+
+从仓库根目录执行：
+
+```bash
+PY=backend/.venv/bin/python
+
+# 只创建交付、分支与 worktree，不启动员工
+$PY tools/agent_bridge/bridge.py create-delivery \
+  --task-file docs/tasks/T02-09-iam-export.md \
+  --repo-root .
+
+# 按契约异步分派，立即返回 job 号
+$PY tools/agent_bridge/bridge.py dispatch \
+  --task-file docs/tasks/T02-09-iam-export.md \
+  --repo-root . \
+  --max-budget-usd 5
+
+# 查询交付状态（角色、分支、worktree、job 列表）
+$PY tools/agent_bridge/bridge.py delivery-status T02-09 --json
+```
+
+`--repo-root` 省略时使用 bridge 所在仓库根目录。`create-delivery` 与 `dispatch` 都受并发上限和路径重叠规则约束。
 
 ## CLI
 
@@ -92,7 +143,7 @@ MCP 服务使用 stdio，不开放网络端口；任务数据只写入本机 `.a
 
 ## 安全边界
 
-- 默认在仓库内运行，不自动 `git commit`/`git push`。
-- 当前仓库尚未初始化 Git，任务串行执行，避免并发写冲突。
+- 默认在交付 worktree 内运行，不自动 `git commit`/`git push`/`merge`。
+- 每个交付独占一个 worktree，最多 2 路并发；`allowed_paths` 重叠时拒绝分派。
 - 不要给员工任务开放生产密钥、生产数据库或 `rm -rf` 等破坏性命令。
 - 任务包和日志可能包含业务信息，`.agent-bridge/` 已加入 `.gitignore`。
