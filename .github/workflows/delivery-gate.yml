@@ -1,0 +1,39 @@
+name: delivery-gate
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: delivery-gate-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  delivery-gate:
+    name: delivery-gate
+    runs-on: ubuntu-latest
+    steps:
+      # release_binding_valid 需要比较 H1 与 H2 的父子关系，必须取完整历史。
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate delivery evidence and release binding
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          task="${HEAD_REF#task/}"
+          if [ "$task" = "$HEAD_REF" ] || [ -z "$task" ]; then
+            echo "PR 分支必须为 task/<TASK-ID>，实际: $HEAD_REF" >&2
+            exit 1
+          fi
+          python tools/agent_bridge/bridge.py delivery-gate "$task" --head-sha "$HEAD_SHA" --json

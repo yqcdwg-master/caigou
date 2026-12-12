@@ -8,9 +8,16 @@ from typing import Any
 
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from agent_bridge import core, delivery, diagnostics, publish
+    from agent_bridge import (
+        core,
+        delivery,
+        delivery_gate,
+        diagnostics,
+        protection,
+        publish,
+    )
 else:
-    from . import core, delivery, diagnostics, publish
+    from . import core, delivery, delivery_gate, diagnostics, protection, publish
 
 
 SERVER_INFO = {"name": "caigou-agent-bridge", "version": "0.1.0"}
@@ -214,6 +221,36 @@ TOOLS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "delivery_gate",
+        "description": "只读交付门禁：校验契约、manifest、审批哈希、release commit 与 head。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "task_id": {"type": "string"},
+                "head_sha": {"type": "string"},
+                "repo_root": {"type": "string"},
+            },
+            "required": ["task_id", "head_sha"],
+        },
+    },
+    {
+        "name": "run_release_check",
+        "description": "经理合并前的只读 release dry-run 检查：本地门禁、PR、checks 和验证命令。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"task_id": {"type": "string"}},
+            "required": ["task_id"],
+        },
+    },
+    {
+        "name": "protect_main",
+        "description": "通过 gh api 严格配置 main 分支保护（PR、四 checks、禁止强推/删除）。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"repo_root": {"type": "string"}},
+        },
+    },
+    {
         "name": "doctor",
         "description": "检查 Git、gh 登录、Claude CLI、Python、桥目录和 MCP 注册状态。",
         "inputSchema": {"type": "object", "properties": {}},
@@ -287,6 +324,16 @@ def call_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         return publish.cleanup_delivery(
             arguments["task_id"], force=bool(arguments.get("force", False))
         )
+    if name == "delivery_gate":
+        return delivery_gate.delivery_gate(
+            arguments["task_id"],
+            arguments["head_sha"],
+            repo_root=arguments.get("repo_root"),
+        )
+    if name == "run_release_check":
+        return delivery_gate.run_release_check(arguments["task_id"])
+    if name == "protect_main":
+        return protection.protect_main(repo_root=arguments.get("repo_root"))
     if name == "doctor":
         return diagnostics.doctor()
     raise KeyError(f"未知工具: {name}")

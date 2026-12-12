@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   quality:
-    name: lint-typecheck-test-build
+    name: frontend
     runs-on: ubuntu-latest
     defaults:
       run:

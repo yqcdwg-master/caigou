@@ -1,0 +1,37 @@
+name: agent-bridge
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agent-bridge-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  agent-bridge:
+    name: agent-bridge
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install test tools
+        run: python -m pip install --upgrade pip pytest ruff
+
+      - name: Test agent bridge
+        run: python -m pytest tools/agent_bridge/tests -q
+
+      - name: Compile agent bridge
+        run: python -m compileall -q tools/agent_bridge
+
+      - name: Lint agent bridge
+        run: python -m ruff check --config backend/pyproject.toml tools/agent_bridge

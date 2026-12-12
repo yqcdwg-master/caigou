@@ -82,7 +82,11 @@ delivery_gate = "pending"
 - `base_branch`：固定为 `main`。
 - `pr_number`：`0` 表示尚未创建 PR；创建后填写真实编号。
 - `pr_url`：PR 链接；未创建时为空字符串。
-- `head_sha`：当前 PR 头部 commit；发布审批必须绑定该值。
+- `head_sha`：`release` 审批记录时绑定的代码提交 `H1`，审批后不得直接改成后续
+  commit。记录审批后，`publish-stage` 会提交 `approvals.toml`/`manifest.toml`，
+  形成 PR head `H2`；门禁允许 `H1 -> H2` 且仅当 `H2` 紧邻 `H1` 并且只修改这两个
+  元数据文件。任何代码、测试、报告、发布清单变化，或与 `H1` 不相邻的 head 都必须
+  重新审批。
 - `merged_commit`：squash merge 后在 `main` 上形成的唯一提交；未合并时为空字符串。
 - `release_mode`：本轮固定为 `dry-run`，不得填写真实生产发布。
 - `bridge_job_ids`：本任务所有 bridge job ID，按时间追加。
@@ -168,7 +172,9 @@ reason = ""
 - `statement`：`approved` 时必须记录用户原话，不得改写；推荐用户直接回复 `确认需求`、`确认技术方案`、`批准上线`。
 - `artifacts`：本 gate 绑定的产物文件，相对交付目录。
 - `artifact_sha256`：与 `artifacts` 一一对应的 SHA-256；使用 `shasum -a 256 <file>`（macOS）或 `sha256sum <file>`（Linux）计算。
-- `commit_sha`：`release` gate 必填，值为审批时的 PR `head_sha`；其他 gate 可为空。
+- `commit_sha`：`release` gate 必填，值为审批时绑定的代码提交 `H1`（即当时的 PR
+  head）；其他 gate 可为空。审批后只允许一个仅修改交付元数据的提交 `H2` 作为 PR
+  head，见下方“release 审批与元数据提交时序”。
 - `reason`：`invalidated`/`rejected` 时必填；`approved` 时可为空。
 
 记录规则：
@@ -177,6 +183,19 @@ reason = ""
 - 经理不得代替用户填写审批，也不得把员工完成报告当作审批。
 - 产物或 commit 变化时，经理追加 `invalidated` 事件，写明原因和受影响产物，然后要求重新确认。
 - `release` gate 的 `commit_sha` 必须等于 `manifest.toml` 的 `head_sha`；不一致时不得合并。
+
+### release 审批与元数据提交时序
+
+1. 用户说出 `批准上线` 时，经理在代码提交 `H1` 上记录 `release` 事件，事件
+   `commit_sha = H1`，同时把 `manifest.head_sha` 写为 `H1`。
+2. 记录审批会修改 `approvals.toml` 和 `manifest.toml`；`publish-stage` 随后提交
+   这两个文件，形成 `H2`，这是审批后**唯一允许**的提交。
+3. 交付门禁接受 PR head `H2`，条件是 `H2` 紧邻 `H1`（`H2^ == H1`）且 `H1..H2`
+   只修改 `approvals.toml`、`manifest.toml`。此判断统一由
+   `delivery_docs.release_binding_valid` 完成，门禁与合并共用同一实现。
+4. 任何代码、测试、报告、发布清单变化，或 `H1` 与 head 不相邻、`H2` 还夹带其他
+   文件，都会使 `release` 审批失效，必须重新测试和 `批准上线`；不得放宽为任意提交。
+5. `HEAD == H1`（尚未提交元数据）同样有效，便于本地审批后立即校验。
 
 ## 审批失效规则
 
@@ -204,7 +223,9 @@ reason = ""
   - 实际执行的验证命令与结果
   - 风险、回滚方式和未解决问题
 - PR 编号和 URL 写入 `manifest.toml` 的 `pr_number`、`pr_url`。
-- 只有 `release` gate 为 `approved`、必需检查全部通过、且 PR `head_sha` 与审批 `commit_sha` 一致时，经理才能把 Draft PR 标记为可合并并执行 squash merge。
+- 只有 `release` gate 为 `approved`、必需检查全部通过、且 `release_binding_valid`
+  接受审批 `commit_sha`（`H1`）与 PR `head_sha`（`H1` 或紧邻的元数据提交 `H2`）时，
+  经理才能把 Draft PR 标记为可合并并执行 squash merge。
 - 合并后 `main` 上只形成一个任务提交；`merged_commit` 写入 manifest，任务分支由经理清理。
 
 ## 不得虚构真实部署

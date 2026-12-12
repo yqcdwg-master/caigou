@@ -1,0 +1,30 @@
+schema_version = 1
+task_id = "MGR-05"
+title = "CI 四门禁、交付门禁与 release dry-run"
+spec = "MGR"
+status = "DRAFT"
+branch = "task/MGR-05"
+base_branch = "main"
+pr_number = 0
+pr_url = ""
+head_sha = ""
+merged_commit = ""
+release_mode = "dry-run"
+created_at = "2026-12-12"
+updated_at = "2026-12-12"
+bridge_job_ids = []
+required_checks = ["backend", "frontend", "agent-bridge", "delivery-gate"]
+
+[artifacts]
+requirements = "requirements.md"
+design = "design.md"
+implementation = "implementation.md"
+code_review = "code-review.md"
+test_report = "test-report.md"
+release = "release.md"
+approvals = "approvals.toml"
+
+[quality_gates]
+code_review = "pending"
+tests = "pending"
+delivery_gate = "pending"

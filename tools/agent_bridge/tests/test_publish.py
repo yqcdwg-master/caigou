@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from agent_bridge import core, delivery, diagnostics, mcp_server, publish
+from agent_bridge import core, delivery, delivery_docs, diagnostics, mcp_server, publish
 from agent_bridge.errors import DeliveryError
 
 
@@ -228,7 +228,19 @@ def prepare_dev_delivery(
     delivery.record_approval(task_id, "requirements", "确认需求")
     (docs / "design.md").write_text("design\n", encoding="utf-8")
     delivery.record_approval(task_id, "design", "确认技术方案")
+    (docs / "implementation.md").write_text("implementation\n", encoding="utf-8")
+    (docs / "code-review.md").write_text("结论：PASS\n", encoding="utf-8")
     worktree = Path(record["worktree"])
+    tasks_dir = worktree / "docs" / "tasks"
+    tasks_dir.mkdir(parents=True, exist_ok=True)
+    (tasks_dir / f"{task_id}-task.md").write_text(
+        contract_text(
+            task_id,
+            allowed_paths=allowed_paths,
+            forbidden_paths=forbidden_paths,
+        ),
+        encoding="utf-8",
+    )
     git(worktree, "add", "-A")
     git(worktree, "commit", "-m", "seed approvals")
 
@@ -429,6 +441,13 @@ def _prepare_mergeable(
     docs = worktree / "docs" / "delivery" / task_id
     (docs / "test-report.md").write_text("tests pass\n", encoding="utf-8")
     (docs / "release.md").write_text("dry-run\n", encoding="utf-8")
+    manifest = delivery_docs.load_manifest(worktree, task_id)
+    manifest["quality_gates"] = {
+        "code_review": "passed",
+        "tests": "passed",
+        "delivery_gate": "passed",
+    }
+    delivery_docs.save_manifest(worktree, task_id, manifest)
     delivery.record_approval(task_id, "release", "批准上线")
     return worktree, repo
 

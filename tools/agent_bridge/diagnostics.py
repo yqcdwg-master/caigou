@@ -52,6 +52,18 @@ def _check(name: str, ok: bool, detail: str) -> dict[str, Any]:
     return {"name": name, "ok": bool(ok), "detail": detail}
 
 
+def _mcp_registered(output: str) -> bool:
+    """只认精确的 ``agent_bridge`` 条目，避免被 ``agent_bridge_extra`` 误判。"""
+    for raw in output.splitlines():
+        line = raw.strip().lstrip("-*").strip()
+        if not line:
+            continue
+        token = line.split()[0].strip("\"'")
+        if token == MCP_SERVER_NAME:
+            return True
+    return False
+
+
 def doctor() -> dict[str, Any]:
     checks: list[dict[str, Any]] = []
 
@@ -84,7 +96,7 @@ def doctor() -> dict[str, Any]:
     checks.append(_check("worktree_root", worktree_ok, worktree_detail))
 
     mcp_code, mcp_detail = _run([core.codex_bin(), "mcp", "list"])
-    mcp_registered = mcp_code == 0 and MCP_SERVER_NAME in mcp_detail
+    mcp_registered = mcp_code == 0 and _mcp_registered(mcp_detail)
     checks.append(
         _check(
             "mcp_registration",
