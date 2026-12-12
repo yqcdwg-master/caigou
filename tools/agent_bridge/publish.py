@@ -8,12 +8,10 @@ PR 的创建、更新和合并只通过 ``gh`` 完成，不直接调用 GitHub A
 
 from __future__ import annotations
 
-import json
-import subprocess
 from pathlib import Path
 from typing import Any
 
-from . import core, delivery, delivery_docs, gitops
+from . import core, delivery, delivery_docs, delivery_gate, gh, gitops
 from .contract import ROLES
 from .errors import DeliveryError
 
@@ -30,11 +28,6 @@ SECRET_NAMES = {
     "id_ed25519",
     "id_rsa",
 }
-PR_VIEW_FIELDS = (
-    "number,url,headRefOid,headRefName,baseRefName,isDraft,state,"
-    "mergeable,statusCheckRollup,mergeCommit"
-)
-SUCCESS_CONCLUSIONS = {"SUCCESS", "NEUTRAL", "SKIPPED"}
 
 
 # ---------------------------------------------------------------------------
@@ -328,67 +321,8 @@ def publish_stage(task_id: str, role: str, message: str) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
-# gh 调用
+# PR 创建与更新
 # ---------------------------------------------------------------------------
-
-
-def _run_gh(worktree: Path, args: list[str]) -> subprocess.CompletedProcess[str]:
-    binary = core.gh_bin()
-    try:
-        return subprocess.run(
-            [binary, *args],
-            cwd=str(worktree),
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=120,
-        )
-    except subprocess.TimeoutExpired as exc:
-        raise DeliveryError(f"gh {' '.join(args)} 超时") from exc
-    except OSError as exc:
-        raise DeliveryError(f"无法执行 gh: {exc}") from exc
-
-
-def _gh_json(worktree: Path, args: list[str]) -> Any:
-    process = _run_gh(worktree, args)
-    if process.returncode != 0:
-        detail = (process.stderr or process.stdout).strip()
-        raise DeliveryError(f"gh {' '.join(args)} 失败: {detail}")
-    try:
-        return json.loads(process.stdout)
-    except json.JSONDecodeError as exc:
-        raise DeliveryError(
-            f"gh {' '.join(args)} 未返回合法 JSON: {exc}"
-        ) from exc
-
-
-def _view_pr(worktree: Path, branch: str, *, allow_missing: bool) -> dict[str, Any] | None:
-    process = _run_gh(
-        worktree, ["pr", "view", branch, "--json", PR_VIEW_FIELDS]
-    )
-    if process.returncode != 0:
-        if allow_missing:
-            return None
-        detail = (process.stderr or process.stdout).strip()
-        raise DeliveryError(f"gh pr view {branch} 失败: {detail}")
-    try:
-        payload = json.loads(process.stdout)
-    except json.JSONDecodeError as exc:
-        raise DeliveryError(f"gh pr view 未返回合法 JSON: {exc}") from exc
-    if not isinstance(payload, dict):
-        raise DeliveryError("gh pr view 返回值必须是 JSON 对象")
-    return payload
-
-
-def _require_pr_shape(view: dict[str, Any], branch: str) -> None:
-    head = view.get("headRefName")
-    base = view.get("baseRefName")
-    if head is not None and head != branch:
-        raise DeliveryError(f"PR head 必须是 {branch}，实际 {head}")
-    if base is not None and base != "main":
-        raise DeliveryError(f"PR base 必须是 main，实际 {base}")
-    if view.get("state") not in {None, "OPEN"}:
-        raise DeliveryError(f"PR 状态不是 OPEN: {view.get('state')}")
 
 
 def _create_or_update_pr(
@@ -398,10 +332,10 @@ def _create_or_update_pr(
     message: str,
     body: str | None,
 ) -> dict[str, Any]:
-    view = _view_pr(worktree, branch, allow_missing=True)
+    view = gh.view_pr(worktree, branch, allow_missing=True)
     if view is None:
         create_body = body if body is not None else message
-        process = _run_gh(
+        process = gh.run_gh(
             worktree,
             [
                 "pr",
@@ -420,23 +354,23 @@ def _create_or_update_pr(
         if process.returncode != 0:
             detail = (process.stderr or process.stdout).strip()
             raise DeliveryError(f"gh pr create 失败: {detail}")
-        view = _view_pr(worktree, branch, allow_missing=False)
+        view = gh.view_pr(worktree, branch, allow_missing=False)
         if view is None:
             raise DeliveryError("Draft PR 创建后无法读取 PR 信息")
     else:
-        _require_pr_shape(view, branch)
+        gh.require_pr_shape(view, branch)
         edit_args = ["pr", "edit", branch, "--title", title]
         if body is not None:
             edit_args.extend(["--body", body])
-        process = _run_gh(worktree, edit_args)
+        process = gh.run_gh(worktree, edit_args)
         if process.returncode != 0:
             detail = (process.stderr or process.stdout).strip()
             raise DeliveryError(f"gh pr edit 失败: {detail}")
-        refreshed = _view_pr(worktree, branch, allow_missing=False)
+        refreshed = gh.view_pr(worktree, branch, allow_missing=False)
         view = refreshed or view
     if not isinstance(view, dict):
         raise DeliveryError("无法确认 PR 信息")
-    _require_pr_shape(view, branch)
+    gh.require_pr_shape(view, branch)
     return view
 
 
@@ -560,41 +494,9 @@ def get_task_diff(
     return payload
 
 
-def _check_entry_state(entry: dict[str, Any]) -> str:
-    conclusion = entry.get("conclusion")
-    if conclusion:
-        return str(conclusion).upper()
-    state = entry.get("state")
-    if state:
-        return str(state).upper()
-    return ""
-
-
-def _verify_required_checks(
-    view: dict[str, Any], manifest: dict[str, Any]
-) -> list[str]:
+def _required_checks(manifest: dict[str, Any]) -> list[str]:
     required = [str(item) for item in manifest.get("required_checks") or []]
-    if not required:
-        required = list(delivery_docs.REQUIRED_CHECKS)
-    rollup = view.get("statusCheckRollup") or []
-    observed: dict[str, dict[str, Any]] = {}
-    for entry in rollup:
-        if not isinstance(entry, dict):
-            continue
-        name = entry.get("name") or entry.get("context")
-        if name:
-            observed[str(name)] = entry
-    missing = [name for name in required if name not in observed]
-    if missing:
-        raise DeliveryError(f"必需的 checks 尚未出现: {', '.join(missing)}")
-    failed: list[str] = []
-    for name in required:
-        state = _check_entry_state(observed[name])
-        if state != "SUCCESS":
-            failed.append(f"{name}={state or 'UNKNOWN'}")
-    if failed:
-        raise DeliveryError(f"必需 checks 未全部成功: {', '.join(failed)}")
-    return required
+    return required or list(delivery_docs.REQUIRED_CHECKS)
 
 
 def merge_delivery(task_id: str, message: str) -> dict[str, Any]:
@@ -627,28 +529,35 @@ def merge_delivery(task_id: str, message: str) -> dict[str, Any]:
             f"release commit 与当前 HEAD 不一致: {release_commit} != {head}"
         )
 
+    # 调用 gh 前复用本地交付门禁：不只依赖 manifest 字符串和 GitHub checks。
+    local_gate = delivery_gate.validate_delivery(worktree, task_id, head)
+    if not local_gate["ok"]:
+        raise DeliveryError(
+            "本地交付门禁未通过: " + "; ".join(local_gate["errors"])
+        )
+
     pr_number = int(manifest.get("pr_number") or 0)
     if pr_number <= 0:
         raise DeliveryError("manifest 未记录 Draft PR，不能合并")
-    view = _view_pr(worktree, branch, allow_missing=False)
+    view = gh.view_pr(worktree, branch, allow_missing=False)
     if view is None:
         raise DeliveryError("无法读取 PR 信息")
-    _require_pr_shape(view, branch)
+    gh.require_pr_shape(view, branch)
     if view.get("isDraft"):
         raise DeliveryError("PR 仍为 Draft，不能合并")
     pr_head = str(view.get("headRefOid") or "")
     if not pr_head or pr_head != head:
         raise DeliveryError(f"PR head 与本地 HEAD 不一致: {pr_head} != {head}")
-    required = _verify_required_checks(view, manifest)
+    required = gh.verify_required_checks(view, _required_checks(manifest))
 
-    process = _run_gh(
+    process = gh.run_gh(
         worktree, ["pr", "merge", str(pr_number), "--squash", "--delete-branch"]
     )
     if process.returncode != 0:
         detail = (process.stderr or process.stdout).strip()
         raise DeliveryError(f"gh pr merge 失败: {detail}")
 
-    merged = _view_pr(worktree, branch, allow_missing=True) or view
+    merged = gh.view_pr(worktree, branch, allow_missing=True) or view
     merge_commit = ""
     merge_commit_obj = merged.get("mergeCommit") if isinstance(merged, dict) else None
     if isinstance(merge_commit_obj, dict):

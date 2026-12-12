@@ -87,7 +87,7 @@ approvals.toml
 | --- | --- | --- | --- | --- |
 | `requirements` | PM 完成需求后，TL 开始前 | `确认需求` | `requirements.md` 的 SHA-256 | TL 技术设计 |
 | `design` | TL 完成方案后，Dev 开始前 | `确认技术方案` | `design.md` 的 SHA-256 | Dev 实现 |
-| `release` | QA 完成测试与发布准备后，合并前 | `批准上线` | `test-report.md`、`release.md` 的 SHA-256 + PR `head_sha` | squash merge 到 `main` 与发布 dry-run |
+| `release` | QA 完成测试与发布准备后，合并前 | `批准上线` | `test-report.md`、`release.md` 的 SHA-256 + 代码提交 `H1` | squash merge 到 `main` 与发布 dry-run |
 
 审批规则：
 
@@ -96,7 +96,10 @@ approvals.toml
 - 经理不得代替用户审批，也不得把 bridge `SUCCEEDED` 或员工报告当作审批。
 - 审批按 `TASK-ID` 和产物哈希绑定，不跨任务、不跨 revision 继承。
 - 用户提出修改时，当前 gate 保持未批准；返工后重新请求确认。
-- `批准上线` 绑定具体 commit。任何新 commit、测试报告或发布清单变化都会使该审批失效。
+- `批准上线` 绑定具体代码提交 `H1`。记录审批后，`publish-stage` 提交
+  `approvals.toml`/`manifest.toml` 形成 `H2`，这是唯一允许的后续元数据提交；
+  `delivery_gate` 与 `merge-delivery` 共用 `release_binding_valid` 接受
+  `H1 -> H2`。任何代码、测试、报告、发布清单变化，或非相邻 head，都会使该审批失效。
 
 审批事件写入 `approvals.toml`，格式和失效规则见 [`docs/delivery/README.md`](../delivery/README.md)。
 
@@ -206,32 +209,43 @@ approvals.toml
 5. 经理请求用户 `批准上线`。
 6. 用户明确确认后，经理：
    - 计算 `test-report.md` 和 `release.md` 的 SHA-256。
-   - 记录 PR `head_sha`。
-   - 追加 `release` approved 事件。
-   - 把 manifest 状态改为 `RELEASE_APPROVED`。
-7. 任何代码、测试报告或发布清单变化都会使 `release` 审批失效；必须重新测试和重新批准。
+   - 记录当前代码提交 `H1`（当时 PR head）作为审批 commit。
+   - 追加 `release` approved 事件，`commit_sha = H1`。
+   - 把 manifest 状态改为 `RELEASE_APPROVED`，`head_sha = H1`。
+   - 用 `publish-stage` 提交 `approvals.toml`/`manifest.toml`，形成 `H2`；这是
+     审批后唯一允许的提交，不得夹带代码、测试或报告。
+7. 任何代码、测试报告或发布清单变化，或 `H2` 不是紧邻 `H1` 的元数据提交，都会使
+   `release` 审批失效；必须重新测试和重新批准。
 
 ### 5.7 阶段 6：合并、dry-run 与收尾
 
 合并前检查：
 
 - `release` gate 当前状态为 `approved`。
-- `approvals.toml` 中的 `commit_sha` 等于 PR `head_sha`。
+- `approvals.toml` 中的 `commit_sha` 等于 manifest `head_sha`（代码提交 `H1`），
+  且 `release_binding_valid` 接受 `H1` 到 PR `head_sha`：允许 PR head 为 `H1`
+  或紧邻 `H1`、仅修改 `approvals.toml`/`manifest.toml` 的元数据提交 `H2`。
 - `backend`、`frontend`、`agent-bridge`、`delivery-gate` 检查全部通过。
 - 没有未解决的 `CHANGES_REQUESTED`、失败测试或阻塞项。
 - PR 只包含允许路径，不含密钥、生产配置或无关改动。
 - PR 正文与实际验证结果一致。
+- 经理已运行 `run-release-check TASK-ID`，本地交付门禁、PR head、四个必需 checks
+  和契约 `verification` 全部通过，且交付文件未被该检查修改。
 
 执行：
 
-1. 经理使用 squash merge 把 Draft PR 合并到 `main`，并在 `main` 上形成一个任务提交。
+1. 经理使用 `merge-delivery`（内部复用本地交付门禁）执行 squash merge，把 PR
+   合并到 `main`，并在 `main` 上形成一个任务提交。合并命令失败或门禁不通过时，
+   本地 `main` 不得被修改。
 2. 记录 `merged_commit`，把 manifest 状态改为 `MERGED`。
 3. 按 `release.md` 执行发布 dry-run；只允许构建、测试、迁移演练和回滚演练，不连接生产。
 4. 把 dry-run 证据写入 `release.md` 或交付记录，更新 manifest 为 `CLOSED`。
 5. 清理任务分支和 bridge 临时数据引用；保留审计记录。
 6. 如有遗留风险，写入交付目录和任务报告，不得静默丢失。
 
-若检查失败或 `head_sha` 与审批不一致，禁止合并；回到相应阶段返工。新 commit 必须重新审查、测试和审批。
+若检查失败或 `release_binding_valid` 不接受审批 `commit_sha` 与 PR `head_sha`
+（只允许相等或紧邻的元数据提交），禁止合并；回到相应阶段返工。新 commit 必须
+重新审查、测试和审批。
 
 ## 6. Bridge 操作规范
 
@@ -308,15 +322,28 @@ $PY tools/agent_bridge/bridge.py wait TASK-YYYYMMDD-HHMMSS-abcdef --timeout 60
 
 - `main` 只能通过 PR 合并。
 - 必需检查：`backend`、`frontend`、`agent-bridge`、`delivery-gate`。
-- 禁止直接推送 `main`、force push、删除 `main`。
+- `strict=true`：分支落后于 `main` 时不允许合并。
+- 禁止直接推送 `main`、force push、删除 `main`；必须保留线性历史。
 - 管理员同样受约束，不得使用管理员权限绕过保护。
 - 禁止绕过 PR 的“Merge”按钮或使用本地命令直接更新 `main`。
+- GitHub 层不强制自审；业务审批仍由 `approvals.toml` 和 PR 记录承担。
 
 ### 7.2 当前落地状态
 
-- [`backend.yml`](../../.github/workflows/backend.yml) 和 [`frontend.yml`](../../.github/workflows/frontend.yml) 已存在，分别提供后端与前端检查。
-- `agent-bridge` 和 `delivery-gate` 是制度要求的必需检查名；对应工作流文件尚未在仓库中落地。本治理任务不修改 workflow，必须由后续授权任务补充。
-- 在 `agent-bridge`、`delivery-gate` 工作流和分支保护配置完成前，经理不得合并任何 PR；不得以“检查不存在”为由降低要求。
+- [`backend.yml`](../../.github/workflows/backend.yml)、
+  [`frontend.yml`](../../.github/workflows/frontend.yml)、
+  [`agent-bridge.yml`](../../.github/workflows/agent-bridge.yml) 和
+  [`delivery-gate.yml`](../../.github/workflows/delivery-gate.yml) 已落地，
+  check 名称分别为 `backend`、`frontend`、`agent-bridge`、`delivery-gate`。
+- `agent-bridge` 工作流在 PR 和 push main 时运行 bridge 单测、compileall 和 Ruff；
+  `delivery-gate` 工作流只在 PR 时运行，调用只读 `delivery-gate` 校验任务契约、
+  交付目录、审批哈希和 release commit 绑定。
+- 合并前经理必须运行 `run-release-check`；`merge-delivery` 在调用 gh 前复用同一
+  本地交付门禁，不能只依赖 manifest 字符串和 GitHub checks。
+- 分支保护由 `protect-main` 通过 `gh api` 配置；它需由经理在真实仓库执行一次，
+  仓库管理员同样受约束。
+- 真实 GitHub checks、分支保护和 PR 只能由经理在获得授权后操作；员工只报告本地
+  验证结果，不得声称已验证真实 CI 或分支保护。
 
 ### 7.3 合并规则
 
@@ -358,8 +385,10 @@ Linux 使用 `sha256sum <file>`。
    - `by = "user"`、`recorded_by = "manager"`。
    - `statement`：用户原话，不得改写。
    - `artifacts` 和一一对应的 `artifact_sha256`。
-   - `release` gate 的 `commit_sha`。
-3. 更新 `manifest.toml` 状态和 `updated_at`。
+   - `release` gate 的 `commit_sha`：审批时绑定的代码提交 `H1`。
+3. 更新 `manifest.toml` 状态和 `updated_at`，并把 `head_sha` 写为 `H1`。
+4. 用 `publish-stage` 提交审批与 manifest 变更，形成 `H2`；这是审批后唯一允许
+   的元数据提交，交付门禁和 `merge-delivery` 接受 `H1 -> H2`。
 
 ### 9.2 失效与重新审批
 
@@ -384,7 +413,8 @@ Linux 使用 `sha256sum <file>`。
 - 迁移是否新增 revision，是否验证升级/回退，是否修改已应用迁移。
 - 权限是否来自 `/me.allowedActions`，数据范围是否在 SQL 层过滤。
 - PR 正文、分支、commit 和审批是否一致。
-- CI 检查是否全部通过；`agent-bridge`、`delivery-gate` 未落地时不得合并。
+- CI 检查是否全部通过（`backend`、`frontend`、`agent-bridge`、`delivery-gate`）；
+  本地 `run-release-check` 是否通过；`merge-delivery` 的本地门禁是否通过。
 
 发现不一致时，经理拒绝验收，记录问题并分派正确角色返工。
 
@@ -440,12 +470,15 @@ Linux 使用 `sha256sum <file>`。
 - [x] 本手册定义角色边界、三个审批点、bridge、分支保护、交付状态机和异常处理。
 - [x] 任务模板含可被 `tomllib` 解析的 TOML 元数据。
 - [x] 交付目录说明定义 `manifest.toml`、`approvals.toml`、状态机和审批失效规则。
-- [ ] `agent-bridge` 工作流落地并配置为必需检查。
-- [ ] `delivery-gate` 工作流落地并配置为必需检查。
-- [ ] 仓库分支保护配置完成，管理员同样受约束。
-- [ ] 首个任务完整走通 PM → TL → Dev → TL 审查 → QA → 用户 `批准上线` → squash merge → dry-run。
+- [x] `agent-bridge` 工作流已落地；真实仓库的必需检查配置由经理执行 `protect-main`。
+- [x] `delivery-gate` 工作流已落地；真实仓库的必需检查配置由经理执行 `protect-main`。
+- [ ] 仓库分支保护已由经理在真实仓库执行 `protect-main`，管理员同样受约束。
+- [ ] 首个任务完整走通 PM → TL → Dev → TL 审查 → QA → 用户 `批准上线`
+  → `run-release-check` → squash merge → dry-run。
 
-已知缺口必须由后续授权任务补齐；在补齐前不得合并 PR，也不得宣称制度已完全自动化执行。
+剩余缺口只在真实 GitHub 侧：经理必须在获得授权后执行 `protect-main` 配置分支保护，
+确认四个必需 checks 实际生效。在真实分支保护生效前不得合并 PR，也不得宣称制度已
+完全自动化执行。
 
 ## 附录 A：常用验证命令
 

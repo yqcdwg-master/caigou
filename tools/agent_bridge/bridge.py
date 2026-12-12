@@ -8,11 +8,11 @@ from pathlib import Path
 
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from agent_bridge import core, delivery, diagnostics, publish
+    from agent_bridge import core, delivery, delivery_gate, diagnostics, protection, publish
     from agent_bridge.contract import ROLES
     from agent_bridge.errors import BridgeError
 else:
-    from . import core, delivery, diagnostics, publish
+    from . import core, delivery, delivery_gate, diagnostics, protection, publish
     from .contract import ROLES
     from .errors import BridgeError
 
@@ -132,6 +132,26 @@ def build_parser() -> argparse.ArgumentParser:
 
     install = subparsers.add_parser("install-mcp", help="幂等注册 Codex MCP")
     install.add_argument("--json", action="store_true")
+
+    gate = subparsers.add_parser(
+        "delivery-gate", help="CI 只读交付门禁：校验契约、产物、审批与 head"
+    )
+    gate.add_argument("task_id")
+    gate.add_argument("--head-sha", required=True)
+    gate.add_argument("--repo-root")
+    gate.add_argument("--json", action="store_true")
+
+    release = subparsers.add_parser(
+        "run-release-check", help="经理合并前只读 release dry-run 检查"
+    )
+    release.add_argument("task_id")
+    release.add_argument("--json", action="store_true")
+
+    protect = subparsers.add_parser(
+        "protect-main", help="通过 gh api 配置 main 分支保护"
+    )
+    protect.add_argument("--repo-root")
+    protect.add_argument("--json", action="store_true")
     return parser
 
 
@@ -297,6 +317,31 @@ def main() -> int:
                     f"{payload['mcp_server']} ({payload['python']})"
                 )
             return 0
+        elif args.command == "delivery-gate":
+            payload = delivery_gate.delivery_gate(
+                args.task_id,
+                args.head_sha,
+                repo_root=args.repo_root,
+            )
+            if args.json:
+                print(json.dumps(payload, ensure_ascii=False, indent=2))
+            else:
+                print(delivery_gate.format_gate_result(payload))
+            return 0 if payload["ok"] else 1
+        elif args.command == "run-release-check":
+            payload = delivery_gate.run_release_check(args.task_id)
+            if args.json:
+                print(json.dumps(payload, ensure_ascii=False, indent=2))
+            else:
+                print(delivery_gate.format_release_check(payload))
+            return 0 if payload["ok"] else 1
+        elif args.command == "protect-main":
+            payload = protection.protect_main(repo_root=args.repo_root)
+            if args.json:
+                print(json.dumps(payload, ensure_ascii=False, indent=2))
+            else:
+                print(protection.format_protect_main(payload))
+            return 0 if payload["ok"] else 1
         else:
             raise SystemExit(f"未知命令: {args.command}")
     except KeyError as exc:
