@@ -6,11 +6,16 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from uuid import UUID
 
 from caigou.platform.iam.auth import AuthProvider
 from caigou.platform.iam.principal import Principal
-from caigou.platform.iam.repository import Assignment, IamRepository
+from caigou.platform.iam.repository import (
+    Assignment,
+    IamRepository,
+    UserListQuery,
+)
 
 
 ACTIVE = "ACTIVE"
@@ -19,6 +24,12 @@ ACTIVE = "ACTIVE"
 class IamServiceError(Exception):
     """IAM 服务层错误基类。"""
 
+
+class ResourceNotFoundError(IamServiceError):
+    """目标对象不存在或超出调用者数据范围，响应必须统一为不可感知。"""
+
+    def __init__(self) -> None:
+        super().__init__("RESOURCE_NOT_FOUND")
 
 class UserNotProvisionedError(IamServiceError):
     """令牌有效，但系统内没有对应的 ``iam.app_user``。"""
@@ -202,4 +213,141 @@ async def build_me(repository: IamRepository, principal: Principal) -> MeView:
             )
         ),
         allowed_actions=tuple(sorted(principal.permissions)),
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class UserSummaryView:
+    id: UUID
+    display_name: str
+    email: str
+    status: str
+    roles: tuple[str, ...]
+    org_ids: tuple[UUID, ...]
+    dept_ids: tuple[UUID, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class PageView:
+    number: int
+    size: int
+    total_elements: int
+    total_pages: int
+
+
+@dataclass(frozen=True, slots=True)
+class UserPageView:
+    data: tuple[UserSummaryView, ...]
+    page: PageView
+
+
+@dataclass(frozen=True, slots=True)
+class AssignmentView:
+    role_code: str
+    role_name: str
+    scope_type: str
+    org_id: UUID | None
+    org_code: str | None
+    dept_id: UUID | None
+    dept_code: str | None
+    status: str
+
+
+@dataclass(frozen=True, slots=True)
+class UserDetailView:
+    id: UUID
+    subject: str
+    display_name: str
+    email: str
+    status: str
+    created_at: datetime
+    updated_at: datetime
+    assignments: tuple[AssignmentView, ...]
+
+
+def _total_pages(total_elements: int, size: int) -> int:
+    if total_elements <= 0 or size <= 0:
+        return 0
+    return (total_elements + size - 1) // size
+
+
+async def list_users(
+    repository: IamRepository,
+    principal: Principal,
+    query: UserListQuery,
+) -> UserPageView:
+    """按调用者数据范围查询 IAM 用户列表。"""
+
+    rows, total = await repository.search_users(principal, query)
+    return UserPageView(
+        data=tuple(
+            UserSummaryView(
+                id=row.id,
+                display_name=row.display_name,
+                email=row.email,
+                status=row.status,
+                roles=row.roles,
+                org_ids=row.org_ids,
+                dept_ids=row.dept_ids,
+            )
+            for row in rows
+        ),
+        page=PageView(
+            number=query.page,
+            size=query.size,
+            total_elements=total,
+            total_pages=_total_pages(total, query.size),
+        ),
+    )
+
+
+async def get_user_detail(
+    repository: IamRepository,
+    principal: Principal,
+    user_id: UUID,
+) -> UserDetailView:
+    """返回用户详情；不存在或越范围统一抛 :class:`ResourceNotFoundError`。"""
+
+    if not await repository.user_in_scope(principal, user_id):
+        raise ResourceNotFoundError()
+    user = await repository.get_user_by_id(user_id)
+    if user is None:
+        raise ResourceNotFoundError()
+
+    assignments = _effective(await repository.list_assignments(user_id))
+    assignment_views = sorted(
+        (
+            AssignmentView(
+                role_code=assignment.role_code,
+                role_name=assignment.role_name,
+                scope_type=assignment.scope_type,
+                org_id=assignment.org_id,
+                org_code=(
+                    assignment.org.code if assignment.org is not None else None
+                ),
+                dept_id=assignment.dept_id,
+                dept_code=(
+                    assignment.dept.code if assignment.dept is not None else None
+                ),
+                status=ACTIVE,
+            )
+            for assignment in assignments
+        ),
+        key=lambda item: (
+            item.role_code,
+            item.scope_type,
+            str(item.org_id or ""),
+            str(item.dept_id or ""),
+        ),
+    )
+
+    return UserDetailView(
+        id=user.id,
+        subject=user.subject,
+        display_name=user.display_name,
+        email=user.email,
+        status=user.status,
+        created_at=user.created_at,
+        updated_at=user.updated_at,
+        assignments=tuple(assignment_views),
     )

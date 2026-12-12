@@ -3,7 +3,8 @@ from __future__ import annotations
 import time
 import uuid
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any
 
 import jwt
@@ -12,29 +13,61 @@ from fastapi.testclient import TestClient
 
 from caigou.api.auth import get_auth_provider, get_iam_repository
 from caigou.main import app
+from caigou.platform.iam.principal import Principal
 from caigou.platform.iam.providers.local import LocalAuthProvider
 from caigou.platform.iam.repository import (
     Assignment,
     DepartmentRef,
     OrganizationRef,
+    UserListQuery,
+    UserSummaryRow,
 )
+from caigou.platform.iam.scope import ALL_AUDIT, DEPT, ORG, SELF
 
 
 TEST_SECRET = "unit-test-local-jwt-key-0123456789abcdef"
 TEST_ISSUER = "http://test-issuer.local"
 TEST_AUDIENCE = "caigou-web"
 
+CREATED_AT = datetime(2026, 12, 12, 10, 30, tzinfo=UTC)
+
 HQ_ID = uuid.UUID("00000000-0000-0000-0000-0000000000a1")
+ORG2_ID = uuid.UUID("00000000-0000-0000-0000-0000000000a2")
 IT_ID = uuid.UUID("00000000-0000-0000-0000-0000000000b1")
+FIN_ID = uuid.UUID("00000000-0000-0000-0000-0000000000b2")
+ORG2_IT_ID = uuid.UUID("00000000-0000-0000-0000-0000000000b3")
+
 ADMIN_ID = uuid.UUID("00000000-0000-0000-0000-000000000001")
 APPLICANT_ID = uuid.UUID("00000000-0000-0000-0000-000000000002")
 DISABLED_ID = uuid.UUID("00000000-0000-0000-0000-000000000003")
+APPLICANT2_ID = uuid.UUID("00000000-0000-0000-0000-000000000004")
+DEPT_BUYER_ID = uuid.UUID("00000000-0000-0000-0000-000000000005")
+ORG_BUYER_ID = uuid.UUID("00000000-0000-0000-0000-000000000006")
+AUDITOR_ID = uuid.UUID("00000000-0000-0000-0000-000000000007")
+SELF_READER_ID = uuid.UUID("00000000-0000-0000-0000-000000000008")
+FIN_USER_ID = uuid.UUID("00000000-0000-0000-0000-000000000009")
+ORG2_BUYER_ID = uuid.UUID("00000000-0000-0000-0000-00000000000a")
+
 ADMIN_ROLE_ID = uuid.UUID("00000000-0000-0000-0000-0000000000c1")
 APPLICANT_ROLE_ID = uuid.UUID("00000000-0000-0000-0000-0000000000c2")
+BUYER_ROLE_ID = uuid.UUID("00000000-0000-0000-0000-0000000000c3")
+AUDITOR_ROLE_ID = uuid.UUID("00000000-0000-0000-0000-0000000000c4")
+SELF_READER_ROLE_ID = uuid.UUID("00000000-0000-0000-0000-0000000000c5")
 
 HQ = OrganizationRef(id=HQ_ID, code="ORG-HQ", name="总部", status="ACTIVE")
+ORG2 = OrganizationRef(id=ORG2_ID, code="ORG2", name="第二公司", status="ACTIVE")
 IT = DepartmentRef(
     id=IT_ID, org_id=HQ_ID, code="HQ-IT", name="总部 IT 部", status="ACTIVE"
+)
+FIN = DepartmentRef(
+    id=FIN_ID, org_id=HQ_ID, code="HQ-FIN", name="总部财务部", status="ACTIVE"
+)
+ORG2_IT = DepartmentRef(
+    id=ORG2_IT_ID,
+    org_id=ORG2_ID,
+    code="ORG2-IT",
+    name="第二公司 IT 部",
+    status="ACTIVE",
 )
 
 
@@ -45,6 +78,8 @@ class FakeUser:
     display_name: str
     email: str
     status: str
+    created_at: datetime = field(default=CREATED_AT)
+    updated_at: datetime = field(default=CREATED_AT)
 
 
 class FakeIamRepository:
@@ -73,44 +108,234 @@ class FakeIamRepository:
             permissions.update(self._role_permissions.get(role_id, frozenset()))
         return frozenset(permissions)
 
+    def _effective_assignments(self, user_id: uuid.UUID) -> list[Assignment]:
+        return [
+            assignment
+            for assignment in self._assignments.get(user_id, [])
+            if assignment.is_effective
+        ]
+
+    def _visible_users(self, principal: Principal) -> list[FakeUser]:
+        scopes = set(principal.scope_types)
+        if not scopes:
+            return []
+        if ALL_AUDIT in scopes:
+            return list(self._users)
+        visible: list[FakeUser] = []
+        for user in self._users:
+            assignments = self._effective_assignments(user.id)
+            if SELF in scopes and user.id == principal.user_id:
+                visible.append(user)
+            elif DEPT in scopes and any(
+                assignment.dept_id in principal.dept_ids
+                for assignment in assignments
+            ):
+                visible.append(user)
+            elif ORG in scopes and any(
+                assignment.org_id in principal.org_ids
+                for assignment in assignments
+            ):
+                visible.append(user)
+        return visible
+
+    def _summary(self, user: FakeUser) -> UserSummaryRow:
+        assignments = self._effective_assignments(user.id)
+        roles = sorted({assignment.role_code for assignment in assignments})
+        org_ids = sorted(
+            {
+                assignment.org_id
+                for assignment in assignments
+                if assignment.org_id is not None
+            },
+            key=str,
+        )
+        dept_ids = sorted(
+            {
+                assignment.dept_id
+                for assignment in assignments
+                if assignment.dept_id is not None
+            },
+            key=str,
+        )
+        return UserSummaryRow(
+            id=user.id,
+            display_name=user.display_name,
+            email=user.email,
+            status=user.status,
+            roles=tuple(roles),
+            org_ids=tuple(org_ids),
+            dept_ids=tuple(dept_ids),
+        )
+
+    async def search_users(
+        self, principal: Principal, query: UserListQuery
+    ) -> tuple[list[UserSummaryRow], int]:
+        users = self._visible_users(principal)
+        if query.status is not None:
+            users = [user for user in users if user.status == query.status]
+        if query.q is not None:
+            needle = query.q.casefold()
+            users = [
+                user
+                for user in users
+                if needle in user.display_name.casefold()
+                or needle in user.email.casefold()
+            ]
+
+        key_by_field: dict[str, Callable[[FakeUser], Any]] = {
+            "displayName": lambda user: user.display_name,
+            "email": lambda user: user.email,
+            "status": lambda user: user.status,
+            "createdAt": lambda user: user.created_at,
+        }
+        sort_key = key_by_field[query.sort_field]
+        users = sorted(users, key=lambda user: str(user.id))
+        users = sorted(users, key=sort_key, reverse=query.sort_desc)
+
+        total = len(users)
+        start = query.page * query.size
+        page_users = users[start : start + query.size]
+        return [self._summary(user) for user in page_users], total
+
+    async def user_in_scope(self, principal: Principal, user_id: uuid.UUID) -> bool:
+        return any(user.id == user_id for user in self._visible_users(principal))
+
 
 ADMIN_PERMISSIONS = frozenset(
     {"iam_user:read", "iam_user:manage", "iam_role:read", "iam_role:manage"}
 )
+READ_ONLY = frozenset({"iam_user:read"})
+
+
+def _assignment(
+    role_id: uuid.UUID,
+    role_code: str,
+    role_name: str,
+    scope_type: str,
+    *,
+    org: OrganizationRef | None,
+    dept: DepartmentRef | None,
+) -> Assignment:
+    return Assignment(
+        role_id=role_id,
+        role_code=role_code,
+        role_name=role_name,
+        scope_type=scope_type,
+        org_id=org.id if org is not None else None,
+        dept_id=dept.id if dept is not None else None,
+        org=org,
+        dept=dept,
+    )
 
 
 def build_repository() -> FakeIamRepository:
     users = [
         FakeUser(ADMIN_ID, "dev-admin", "管理员", "admin@example.com", "ACTIVE"),
-        FakeUser(APPLICANT_ID, "dev-applicant", "张申请", "applicant@example.com", "ACTIVE"),
-        FakeUser(DISABLED_ID, "dev-disabled", "停用用户", "disabled@example.com", "DISABLED"),
+        FakeUser(
+            APPLICANT_ID,
+            "dev-applicant",
+            "张申请",
+            "applicant@example.com",
+            "ACTIVE",
+        ),
+        FakeUser(
+            DISABLED_ID,
+            "dev-disabled",
+            "停用用户",
+            "disabled@example.com",
+            "DISABLED",
+        ),
+        FakeUser(
+            APPLICANT2_ID,
+            "dev-applicant-2",
+            "李申请",
+            "applicant2@example.com",
+            "ACTIVE",
+        ),
+        FakeUser(
+            DEPT_BUYER_ID,
+            "dev-dept-buyer",
+            "赵采购",
+            "deptbuyer@example.com",
+            "ACTIVE",
+        ),
+        FakeUser(
+            ORG_BUYER_ID,
+            "dev-org-buyer",
+            "王采购",
+            "orgbuyer@example.com",
+            "ACTIVE",
+        ),
+        FakeUser(
+            AUDITOR_ID, "dev-auditor", "钱审计", "auditor@example.com", "ACTIVE"
+        ),
+        FakeUser(
+            SELF_READER_ID,
+            "dev-self-reader",
+            "孙本人",
+            "selfreader@example.com",
+            "ACTIVE",
+        ),
+        FakeUser(FIN_USER_ID, "dev-fin-user", "周财务", "fin@example.com", "ACTIVE"),
+        FakeUser(
+            ORG2_BUYER_ID,
+            "dev-org2-buyer",
+            "吴二采",
+            "org2buyer@example.com",
+            "ACTIVE",
+        ),
     ]
     assignments = {
         ADMIN_ID: [
-            Assignment(
-                role_id=ADMIN_ROLE_ID,
-                role_code="ADMIN",
-                role_name="管理员",
-                scope_type="ORG",
-                org_id=HQ_ID,
-                dept_id=None,
-                org=HQ,
-                dept=None,
-            )
+            _assignment(ADMIN_ROLE_ID, "ADMIN", "管理员", ORG, org=HQ, dept=None)
         ],
         APPLICANT_ID: [
-            Assignment(
-                role_id=APPLICANT_ROLE_ID,
-                role_code="APPLICANT",
-                role_name="申请人",
-                scope_type="SELF",
-                org_id=HQ_ID,
-                dept_id=IT_ID,
+            _assignment(
+                APPLICANT_ROLE_ID, "APPLICANT", "申请人", SELF, org=HQ, dept=IT
+            )
+        ],
+        DISABLED_ID: [
+            _assignment(
+                APPLICANT_ROLE_ID, "APPLICANT", "申请人", SELF, org=HQ, dept=IT
+            )
+        ],
+        APPLICANT2_ID: [
+            _assignment(
+                APPLICANT_ROLE_ID,
+                "APPLICANT",
+                "申请人",
+                SELF,
+                org=ORG2,
+                dept=ORG2_IT,
+            )
+        ],
+        DEPT_BUYER_ID: [
+            _assignment(BUYER_ROLE_ID, "BUYER", "采购员", DEPT, org=HQ, dept=IT)
+        ],
+        ORG_BUYER_ID: [
+            _assignment(BUYER_ROLE_ID, "BUYER", "采购员", ORG, org=HQ, dept=None)
+        ],
+        AUDITOR_ID: [
+            _assignment(
+                AUDITOR_ROLE_ID, "AUDITOR", "审计用户", ALL_AUDIT, org=None, dept=None
+            )
+        ],
+        SELF_READER_ID: [
+            _assignment(
+                SELF_READER_ROLE_ID,
+                "SELF_READER",
+                "本人查看",
+                SELF,
                 org=HQ,
                 dept=IT,
             )
         ],
-        DISABLED_ID: [],
+        FIN_USER_ID: [
+            _assignment(BUYER_ROLE_ID, "BUYER", "采购员", DEPT, org=HQ, dept=FIN)
+        ],
+        ORG2_BUYER_ID: [
+            _assignment(BUYER_ROLE_ID, "BUYER", "采购员", ORG, org=ORG2, dept=None)
+        ],
     }
     return FakeIamRepository(
         users=users,
@@ -118,6 +343,9 @@ def build_repository() -> FakeIamRepository:
         role_permissions={
             ADMIN_ROLE_ID: ADMIN_PERMISSIONS,
             APPLICANT_ROLE_ID: frozenset(),
+            BUYER_ROLE_ID: READ_ONLY,
+            AUDITOR_ROLE_ID: READ_ONLY,
+            SELF_READER_ROLE_ID: READ_ONLY,
         },
     )
 
@@ -135,6 +363,22 @@ def hq_id() -> uuid.UUID:
 @pytest.fixture
 def it_id() -> uuid.UUID:
     return IT_ID
+
+
+@pytest.fixture
+def user_ids() -> dict[str, uuid.UUID]:
+    return {
+        "admin": ADMIN_ID,
+        "applicant": APPLICANT_ID,
+        "disabled": DISABLED_ID,
+        "applicant2": APPLICANT2_ID,
+        "dept_buyer": DEPT_BUYER_ID,
+        "org_buyer": ORG_BUYER_ID,
+        "auditor": AUDITOR_ID,
+        "self_reader": SELF_READER_ID,
+        "fin_user": FIN_USER_ID,
+        "org2_buyer": ORG2_BUYER_ID,
+    }
 
 
 @pytest.fixture
