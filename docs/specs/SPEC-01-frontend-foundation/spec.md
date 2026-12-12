@@ -3,7 +3,7 @@
 | 项目 | 内容 |
 | --- | --- |
 | Spec 编号 | SPEC-01 |
-| 状态 | READY（SPEC-00 本地验收通过；远端 CI 首跑作为合并/发布门禁，不阻塞本 Spec 本地实现） |
+| 状态 | VERIFYING（本地验收通过；远端 CI 首跑与浏览器矩阵手工验收待留档） |
 | 负责人 | 前端 |
 | 目标完成日 | 待排期 |
 | 预计人日 | 7.5，必须小于等于 10 |
@@ -497,6 +497,37 @@ pnpm build
 - 构建产物：`frontend/dist/` 构建日志。
 - CI 运行记录：前端 CI 首次远端运行待实现后留档；SPEC-00 远端 CI 首跑同样待留档，本 Spec 不虚构。
 - 遗留事项：真实登录、角色权限和数据范围进入 SPEC-02；业务页面进入后续业务 Spec；E2E、品牌主题和部署入口回退配置在后续 Spec 或部署文档确认。
+
+### 14.1 本地验收记录（2026-12-12）
+
+在 `frontend/` 执行：
+
+| 命令 | 结果 |
+| --- | --- |
+| `corepack enable` / `pnpm install --frozen-lockfile` | 成功，使用 pnpm 10.28.2，锁文件未被修改 |
+| `pnpm lint` | 通过，0 error / 0 warning |
+| `pnpm typecheck` | 通过（`tsc -b`） |
+| `pnpm test` | 通过：6 个测试文件、41 个用例（Vitest + MSW，无需后端） |
+| `pnpm build` | 通过，生成 `frontend/dist/`；存在 chunk >500 kB 告警 |
+
+提交记录：
+
+| 任务 | commit |
+| --- | --- |
+| T01-01 脚手架与锁文件 | `60f553c` |
+| T01-02 应用壳与路由 | `921cddf` |
+| T01-03 typed API client | `a69aeed`，返工 `ce905a5` |
+| T01-04 allowedActions | `766df80` |
+| T01-05 健康检查页 | `deb68a8` |
+| T01-06 测试 setup 与 CI | `dc43c2f` |
+| T01-07 README 与验收证据 | 本次提交 |
+
+未执行项（不得视为已通过）：
+
+- 远端 CI `.github/workflows/frontend.yml` 尚未首次运行，首次运行记录待推送后留档。
+- Chrome、Edge、Firefox、Safari 最新两个大版本浏览器矩阵与 1280×800、1920×1080 截图手工验收尚未执行。
+- 已知遗留：构建 chunk 体积告警；健康检查成功响应的 traceId 使用前端请求生成值。
+
 
 ## 15. 技术选型与理由
 
