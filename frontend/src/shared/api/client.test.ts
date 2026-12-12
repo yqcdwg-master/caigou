@@ -1,5 +1,10 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiRequest, createTraceId, joinApiUrl } from './client';
+import {
+  clearTokenUser,
+  getAuthToken,
+  setTokenUser,
+} from '../auth/tokenProvider';
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -38,10 +43,20 @@ const notReadyProblem = {
   traceId: 'ready-trace',
 };
 
+beforeEach(() => {
+  clearTokenUser();
+  window.sessionStorage.clear();
+  window.localStorage.clear();
+});
+
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   vi.useRealTimers();
   vi.restoreAllMocks();
+  clearTokenUser();
+  window.sessionStorage.clear();
+  window.localStorage.clear();
 });
 
 describe('joinApiUrl', () => {
@@ -229,5 +244,119 @@ describe('apiRequest', () => {
 
     await vi.advanceTimersByTimeAsync(1000);
     await assertion;
+  });
+});
+
+describe('apiRequest auth', () => {
+  function getHeaders(fetchMock: ReturnType<typeof vi.fn>): Headers {
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    return init.headers as Headers;
+  }
+
+  it('自动注入 Bearer id_token', async () => {
+    setTokenUser({ id_token: 'id-token-value', access_token: 'access-token-value' });
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ ok: true }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await apiRequest('/me');
+
+    expect(getHeaders(fetchMock).get('Authorization')).toBe('Bearer id-token-value');
+  });
+
+  it('access token 模式下注入 access_token', async () => {
+    vi.stubEnv('VITE_OIDC_TOKEN_KIND', 'access_token');
+    setTokenUser({ id_token: 'id-token-value', access_token: 'access-token-value' });
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ ok: true }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await apiRequest('/me');
+
+    expect(getHeaders(fetchMock).get('Authorization')).toBe('Bearer access-token-value');
+  });
+
+  it('无令牌时不注入 Authorization', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ ok: true }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await apiRequest('/me');
+
+    expect(getHeaders(fetchMock).has('Authorization')).toBe(false);
+  });
+
+  it('skipAuth 显式跳过注入', async () => {
+    setTokenUser({ id_token: 'id-token-value', access_token: 'access-token-value' });
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ ok: true }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await apiRequest('/health/live', { skipAuth: true });
+
+    expect(getHeaders(fetchMock).has('Authorization')).toBe(false);
+  });
+
+  it('显式 Authorization 不被覆盖', async () => {
+    setTokenUser({ id_token: 'id-token-value', access_token: 'access-token-value' });
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ ok: true }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await apiRequest('/me', { headers: { Authorization: 'Bearer custom' } });
+
+    expect(getHeaders(fetchMock).get('Authorization')).toBe('Bearer custom');
+  });
+
+  it('401 清理 OIDC 会话和内存令牌', async () => {
+    setTokenUser({ id_token: 'id-token-value', access_token: 'access-token-value' });
+    window.sessionStorage.setItem('oidc.user:http://localhost:5556/dex:caigou-web', 'stored');
+    const fetchMock = vi.fn().mockResolvedValue(
+      problemResponse(
+        {
+          type: 'about:blank',
+          title: 'Unauthorized',
+          status: 401,
+          code: 'TOKEN_EXPIRED',
+          traceId: 'auth-trace',
+        },
+        401,
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(apiRequest('/me')).rejects.toMatchObject({
+      kind: 'problem',
+      status: 401,
+      code: 'TOKEN_EXPIRED',
+    });
+
+    expect(getAuthToken()).toBeUndefined();
+    expect(
+      window.sessionStorage.getItem('oidc.user:http://localhost:5556/dex:caigou-web'),
+    ).toBeNull();
+  });
+
+  it('403 不清理会话', async () => {
+    setTokenUser({ id_token: 'id-token-value', access_token: 'access-token-value' });
+    window.sessionStorage.setItem('oidc.user:http://localhost:5556/dex:caigou-web', 'stored');
+    const fetchMock = vi.fn().mockResolvedValue(
+      problemResponse(
+        {
+          type: 'about:blank',
+          title: 'Forbidden',
+          status: 403,
+          code: 'ACCESS_DENIED',
+          traceId: 'forbidden-trace',
+        },
+        403,
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(apiRequest('/iam/users')).rejects.toMatchObject({
+      status: 403,
+      code: 'ACCESS_DENIED',
+    });
+
+    expect(getAuthToken()).toBe('id-token-value');
+    expect(
+      window.sessionStorage.getItem('oidc.user:http://localhost:5556/dex:caigou-web'),
+    ).toBe('stored');
   });
 });

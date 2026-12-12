@@ -1,4 +1,6 @@
 import { getApiBaseUrl, getApiTimeoutMs } from '../config/env';
+import { getAuthToken } from '../auth/tokenProvider';
+import { clearSession } from '../../app/auth/session';
 import { parseProblemResponse } from './problem';
 import type { ApiError } from './types';
 
@@ -7,6 +9,11 @@ export interface ApiRequestOptions extends Omit<RequestInit, 'signal'> {
   traceId?: string;
   /** 覆盖默认单请求超时毫秒数。 */
   timeoutMs?: number;
+  /**
+   * 跳过自动注入 `Authorization: Bearer`（例如健康检查或匿名请求）。
+   * 若调用方已显式提供 `Authorization`，则不会被覆盖。
+   */
+  skipAuth?: boolean;
 }
 
 /** 生成请求追踪 ID，`crypto.randomUUID` 不可用时降级。 */
@@ -67,7 +74,13 @@ function invalidResponseError(status: number, traceId: string, cause?: unknown):
  * - 非 2xx 响应解析 `application/problem+json` 并抛出 `ApiError`。
  */
 export async function apiRequest<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
-  const { traceId: explicitTraceId, timeoutMs, headers, ...rest } = options;
+  const {
+    traceId: explicitTraceId,
+    timeoutMs,
+    skipAuth = false,
+    headers,
+    ...rest
+  } = options;
 
   const requestHeaders = new Headers(headers);
   const headerTraceId = requestHeaders.get('X-Trace-Id')?.trim() || undefined;
@@ -76,6 +89,13 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
 
   if (!requestHeaders.has('Accept')) {
     requestHeaders.set('Accept', 'application/json');
+  }
+
+  if (!skipAuth && !requestHeaders.has('Authorization')) {
+    const token = getAuthToken();
+    if (token) {
+      requestHeaders.set('Authorization', `Bearer ${token}`);
+    }
   }
 
   const controller = new AbortController();
@@ -105,6 +125,10 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
 
     if (!response.ok) {
       const apiError = await parseProblemResponse(response, requestTraceId);
+      if (response.status === 401) {
+        // 令牌缺失、过期或无效：清理 OIDC 会话；导航由上层统一处理。
+        clearSession();
+      }
       if (timedOut) {
         throw timeoutError(requestTraceId);
       }
