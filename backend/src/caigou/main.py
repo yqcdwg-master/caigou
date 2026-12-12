@@ -10,6 +10,7 @@ from caigou.api.router import api_router
 from caigou.core.config import get_settings
 from caigou.core.logging import configure_logging
 from caigou.db.session import dispose_engine
+from caigou.platform.iam.auth import create_auth_provider
 
 
 settings = get_settings()
@@ -17,7 +18,9 @@ configure_logging(settings.log_level)
 
 
 @asynccontextmanager
-async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    # 配置守卫在启动阶段执行；非法认证配置必须让应用启动失败。
+    app.state.auth_provider = create_auth_provider(settings)
     yield
     await dispose_engine()
 
