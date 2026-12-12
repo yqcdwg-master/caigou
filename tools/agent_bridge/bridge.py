@@ -76,6 +76,20 @@ def build_parser() -> argparse.ArgumentParser:
     delivery_status = subparsers.add_parser("delivery-status", help="查询交付状态")
     delivery_status.add_argument("task_id")
     delivery_status.add_argument("--json", action="store_true")
+
+    record = subparsers.add_parser(
+        "record-approval", help="记录用户审批并绑定产物 SHA-256"
+    )
+    record.add_argument("task_id")
+    record.add_argument("--gate", required=True, choices=["requirements", "design", "release"])
+    record.add_argument("--statement", required=True, help="用户原话，不得改写")
+    record.add_argument("--reason", default="")
+    record.add_argument("--json", action="store_true")
+
+    close = subparsers.add_parser("close-delivery", help="关闭交付并释放并发配额")
+    close.add_argument("task_id")
+    close.add_argument("--reason", required=True)
+    close.add_argument("--json", action="store_true")
     return parser
 
 
@@ -135,11 +149,34 @@ def main() -> int:
                 print(core.format_status(dispatched["job"]))
             return 0
         elif args.command == "delivery-status":
-            record = delivery.get_delivery(args.task_id)
+            record = delivery.delivery_status(args.task_id)
             if args.json:
                 print(json.dumps(record, ensure_ascii=False, indent=2))
             else:
                 print(delivery.format_delivery(record))
+            return 0
+        elif args.command == "record-approval":
+            payload = delivery.record_approval(
+                args.task_id,
+                args.gate,
+                args.statement,
+                reason=args.reason,
+            )
+            if args.json:
+                print(json.dumps(payload, ensure_ascii=False, indent=2))
+            else:
+                manifest = payload["manifest"]
+                print(
+                    f"{args.task_id} {args.gate} approved -> "
+                    f"{manifest.get('status')}  statement={args.statement}"
+                )
+            return 0
+        elif args.command == "close-delivery":
+            payload = delivery.close_delivery(args.task_id, args.reason)
+            if args.json:
+                print(json.dumps(payload, ensure_ascii=False, indent=2))
+            else:
+                print(f"{args.task_id} CLOSED  reason={args.reason}")
             return 0
         else:
             raise SystemExit(f"未知命令: {args.command}")

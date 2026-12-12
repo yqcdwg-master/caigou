@@ -79,6 +79,23 @@ def write_contract(path: Path, task_id: str, **kwargs: object) -> Path:
     return path
 
 
+def seed_design_approval(repo: Path, contract: Path, task_id: str) -> dict:
+    """MGR-03 起 Dev 分派需要有效 design 审批；为 MGR-02 用例预置该状态。"""
+    delivery.create_delivery(contract, repo_root=repo)
+    return seed_existing_delivery(task_id)
+
+
+def seed_existing_delivery(task_id: str) -> dict:
+    record = delivery.get_delivery(task_id)
+    docs = Path(record["worktree"]) / "docs" / "delivery" / task_id
+    (docs / "requirements.md").write_text("requirements\n", encoding="utf-8")
+    delivery.record_approval(task_id, "requirements", "确认需求")
+    (docs / "design.md").write_text("design\n", encoding="utf-8")
+    delivery.record_approval(task_id, "design", "确认技术方案")
+    (docs / "code-review.md").write_text("结论：PASS\n", encoding="utf-8")
+    return record
+
+
 def git(repo: Path, *args: str) -> str:
     result = subprocess.run(
         ["git", "-C", str(repo), *args],
@@ -147,6 +164,7 @@ def test_dispatch_creates_worktree_and_reuses_for_next_role(
 ) -> None:
     repo = prepare(tmp_path, monkeypatch)
     contract = write_contract(tmp_path / "task.md", "MGR-T01", allowed_paths=["src/"])
+    seed_design_approval(repo, contract, "MGR-T01")
 
     first = delivery.dispatch(contract, repo_root=repo, start=False)
     record = first["delivery"]
@@ -183,6 +201,7 @@ def test_third_active_delivery_rejected(
             f"MGR-T{index:02d}",
             allowed_paths=[f"src{index}/"],
         )
+        seed_design_approval(repo, contract, f"MGR-T{index:02d}")
         delivery.dispatch(contract, repo_root=repo, start=False)
 
     third = write_contract(tmp_path / "task3.md", "MGR-T03", allowed_paths=["src3/"])
@@ -195,6 +214,7 @@ def test_overlapping_allowed_paths_rejected(
 ) -> None:
     repo = prepare(tmp_path, monkeypatch)
     first = write_contract(tmp_path / "task1.md", "MGR-T01", allowed_paths=["src/"])
+    seed_design_approval(repo, first, "MGR-T01")
     delivery.dispatch(first, repo_root=repo, start=False)
 
     conflicting = write_contract(
@@ -204,6 +224,7 @@ def test_overlapping_allowed_paths_rejected(
         delivery.dispatch(conflicting, repo_root=repo, start=False)
 
     disjoint = write_contract(tmp_path / "task3.md", "MGR-T03", allowed_paths=["docs/"])
+    seed_design_approval(repo, disjoint, "MGR-T03")
     delivery.dispatch(disjoint, repo_root=repo, start=False)
 
 
@@ -212,6 +233,7 @@ def test_succeeded_job_still_occupies_quota(
 ) -> None:
     repo = prepare(tmp_path, monkeypatch)
     first = write_contract(tmp_path / "task1.md", "MGR-T01", allowed_paths=["src1/"])
+    seed_design_approval(repo, first, "MGR-T01")
     dispatched = delivery.dispatch(first, repo_root=repo, start=False)
 
     status = runner.run_job(dispatched["job"]["id"])
@@ -219,6 +241,7 @@ def test_succeeded_job_still_occupies_quota(
     assert delivery.get_delivery("MGR-T01")["status"] == "ACTIVE"
 
     second = write_contract(tmp_path / "task2.md", "MGR-T02", allowed_paths=["src2/"])
+    seed_design_approval(repo, second, "MGR-T02")
     delivery.dispatch(second, repo_root=repo, start=False)
 
     third = write_contract(tmp_path / "task3.md", "MGR-T03", allowed_paths=["src3/"])
@@ -236,6 +259,7 @@ def test_timeout_terminates_process_group(
         allowed_paths=["src/"],
         timeout_seconds=1,
     )
+    seed_design_approval(repo, contract, "MGR-T01")
     dispatched = delivery.dispatch(contract, repo_root=repo, start=False)
 
     started = time.monotonic()
@@ -303,6 +327,7 @@ def test_dispatch_rejected_while_previous_job_active(
 ) -> None:
     repo = prepare(tmp_path, monkeypatch)
     contract = write_contract(tmp_path / "task.md", "MGR-T01", allowed_paths=["src/"])
+    seed_design_approval(repo, contract, "MGR-T01")
     first = delivery.dispatch(contract, repo_root=repo, start=False)
     first_job = first["job"]["id"]
     raw = core.read_json(core.jobs_dir() / first_job / "status.json", {})
@@ -349,6 +374,7 @@ def test_cli_create_dispatch_and_delivery_status(
     assert bridge.main() == 0
     created = json.loads(capsys.readouterr().out)
     assert created["task_id"] == "MGR-T01"
+    seed_existing_delivery("MGR-T01")
 
     monkeypatch.setattr(
         sys,

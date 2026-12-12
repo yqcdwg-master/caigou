@@ -23,3 +23,7 @@ class ConcurrencyLimitError(BridgeError):
 
 class PathOverlapError(BridgeError):
     """两个活动交付的 allowed_paths 发生重叠。"""
+
+
+class ApprovalError(BridgeError):
+    """审批记录非法、产物缺失或哈希不匹配。"""
