@@ -93,6 +93,11 @@ export async function parseProblemResponse(
     return buildInvalidResponse(response, fallbackTraceId, 'INVALID_RESPONSE');
   }
 
+  const bodyTraceId =
+    typeof parsed.traceId === 'string' && parsed.traceId.trim() !== ''
+      ? parsed.traceId
+      : undefined;
+
   return {
     kind: 'problem',
     status: response.status,
@@ -100,7 +105,7 @@ export async function parseProblemResponse(
     title: parsed.title,
     detail: parsed.detail,
     instance: parsed.instance,
-    traceId: parsed.traceId ?? fallbackTraceId,
+    traceId: bodyTraceId ?? fallbackTraceId,
     fieldErrors: parsed.fieldErrors,
     details: parsed.details,
   };

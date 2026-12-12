@@ -83,6 +83,29 @@ describe('apiRequest', () => {
     expect((init.headers as Headers).get('X-Trace-Id')).toBe('explicit-trace');
   });
 
+  it('请求头 traceId 为空字符串时生成并写入非空值', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ ok: true }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await apiRequest('/demo', { headers: { 'X-Trace-Id': '' } });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect((init.headers as Headers).get('X-Trace-Id')).toBeTruthy();
+  });
+
+  it('仅通过请求头传入 X-Trace-Id 时，网络错误回退使用该值', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+
+    await expect(
+      apiRequest('/demo', { headers: { 'X-Trace-Id': 'header-trace' } }),
+    ).rejects.toMatchObject({
+      kind: 'network',
+      status: 0,
+      code: 'NETWORK_ERROR',
+      traceId: 'header-trace',
+    });
+  });
+
   it('204 响应返回 undefined', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 204 })));
 

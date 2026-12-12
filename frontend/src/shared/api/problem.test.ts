@@ -75,6 +75,16 @@ describe('parseProblemResponse', () => {
     expect(error.traceId).toBe('header-trace');
   });
 
+  it('响应体 traceId 为空字符串时回退响应头', async () => {
+    const emptyTraceId = { ...validProblem, traceId: '' };
+    const error = await parseProblemResponse(
+      problemResponse(emptyTraceId, 404, { 'X-Trace-Id': 'header-trace' }),
+      'request-trace',
+    );
+
+    expect(error.traceId).toBe('header-trace');
+  });
+
   it('响应体和响应头都缺少 traceId 时使用请求生成的 traceId', async () => {
     const withoutTraceId = { ...validProblem, traceId: undefined };
     const error = await parseProblemResponse(problemResponse(withoutTraceId), 'request-trace');

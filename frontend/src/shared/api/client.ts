@@ -68,12 +68,12 @@ function invalidResponseError(status: number, traceId: string, cause?: unknown):
  */
 export async function apiRequest<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
   const { traceId: explicitTraceId, timeoutMs, headers, ...rest } = options;
-  const requestTraceId = explicitTraceId ?? createTraceId();
 
   const requestHeaders = new Headers(headers);
-  if (!requestHeaders.has('X-Trace-Id')) {
-    requestHeaders.set('X-Trace-Id', requestTraceId);
-  }
+  const headerTraceId = requestHeaders.get('X-Trace-Id')?.trim() || undefined;
+  const requestTraceId = explicitTraceId?.trim() || headerTraceId || createTraceId();
+  requestHeaders.set('X-Trace-Id', requestTraceId);
+
   if (!requestHeaders.has('Accept')) {
     requestHeaders.set('Accept', 'application/json');
   }
