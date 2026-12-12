@@ -1,37 +1,33 @@
-# 任务契约：SPEC-03-01 基础数据乐观锁并发修复
+# 任务契约：SPEC-03-01 基础数据与供应商复审
 
-你是受开发经理管理的 Dev Claude Code 员工。本次只修复基础数据编辑/状态动作的并发丢失更新缺陷，并补充真实 PostgreSQL 回归测试；不改变需求、设计或前端。
+你是受开发经理管理的 TL Claude Code 员工。本次对并发修复后的新提交做完整复审，并覆盖此前遗漏的乐观锁丢失更新；只写 `code-review.md`，不修改产品代码。
 
 <!--
 task_id = "SPEC-03-01"
-title = "基础数据乐观锁并发修复"
+title = "基础数据与供应商复审"
 spec = "SPEC-03-base-data-and-suppliers"
-role = "dev"
-phase = "implementation"
-revision = 6
+role = "tl"
+phase = "review"
+revision = 7
 created_at = "2026-12-12"
 updated_at = "2026-12-12"
 manager = "codex"
 base_branch = "main"
 allowed_paths = [
-  "docs/delivery/SPEC-03-01/implementation.md",
-  "backend/src/caigou/platform/base/",
-  "backend/tests/",
+  "docs/delivery/SPEC-03-01/code-review.md",
 ]
 forbidden_paths = [
+  "backend/",
   "frontend/",
   ".github/",
   "docs/tasks/",
   "docs/specs/",
   "docs/development/",
-  "backend/migrations/",
   "docs/delivery/SPEC-03-01/requirements.md",
   "docs/delivery/SPEC-03-01/design.md",
-  "docs/delivery/SPEC-03-01/code-review.md",
+  "docs/delivery/SPEC-03-01/implementation.md",
   "docs/delivery/SPEC-03-01/test-report.md",
   "docs/delivery/SPEC-03-01/release.md",
-  "docs/delivery/SPEC-03-01/manifest.toml",
-  "docs/delivery/SPEC-03-01/approvals.toml",
   "tools/agent_bridge/",
 ]
 depends_on = ["SPEC-02"]
@@ -47,88 +43,117 @@ allowed_tools = [
   "Bash(git show:*)",
   "Bash(rg:*)",
   "Bash(python3:*)",
+  "Bash(pnpm:*)",
   "Bash(uv run:*)",
 ]
 timeout_seconds = 5400
 verification = [
-  "cd backend && uv run ruff check src tests",
-  "cd backend && uv run mypy --config-file pyproject.toml src",
-  "cd backend && CAIGOU_TEST_DATABASE_URL=postgresql+asyncpg://caigou:caigou@localhost:5432/caigou_test uv run pytest -q",
+  "test -s docs/delivery/SPEC-03-01/code-review.md",
+  "python3 -c \"from pathlib import Path; t=Path('docs/delivery/SPEC-03-01/code-review.md').read_text(encoding='utf-8'); hs=['## 1. 审查结论','## 2. 审查范围与证据','## 3. 需求与设计一致性','## 4. 后端正确性、安全与迁移','## 5. 前端正确性、权限与错误处理','## 6. 测试覆盖与质量门禁','## 7. 发现','## 8. 残余风险']; missing=[h for h in hs if h not in t]; assert not missing, missing; assert ('PASS' in t) or ('CHANGES_REQUESTED' in t), '缺少明确结论'; print('review structure OK')\"",
 ]
 -->
 
 ## 背景
 
-TL 首次代码审查给出 `PASS`，但经理独立复核发现基础数据乐观锁存在真实的并发丢失更新，属于 `MAJOR` 正确性缺陷：
+首次审查（revision 5）给出 `PASS`，但经理独立复核发现基础数据编辑/启停存在并发丢失更新：
 
-- 两个请求同时读取同一资源版本 `1`；
-- 两者都通过 `entity.version != expected_version` 检查；
-- 两者先后提交，后提交者覆盖先提交者；
-- 最终 `version = 2`，而不是“一个成功、一个 409”；
-- 409 `VERSION_CONFLICT` 的“不静默覆盖”契约被破坏。
+- 两个请求同时读到版本 `1`，都通过版本检查并提交；
+- 后提交者覆盖先提交者，最终版本只到 `2`；
+- 409 `VERSION_CONFLICT` 的“不静默覆盖”契约被破坏；
+- 经理已用真实 PostgreSQL 复现，旧并发测试缺失。
 
-经理已用真实 PostgreSQL 复现：两个独立会话读到版本均为 `1`，先后写入“更新A”“更新B”，最终为“更新B”、版本 `2`。
+Dev 已按 revision 6 契约修复并发布：
 
-缺陷位置：
+- 修复提交：`71b7fa5`（`fix(base): serialize base data version checks`）
+- 新增 `BaseRepository.lock_base_entity`，在对象级组织范围检查后执行 `SELECT ... FOR UPDATE` + `populate_existing()`，再校验版本；
+- 编辑与状态动作均改用该路径；
+- 新增 `backend/tests/integration/test_base_concurrency.py`：并发编辑、并发状态动作、越权不持锁三条真实 PostgreSQL 用例。
 
-- `backend/src/caigou/platform/base/service.py:633-635`（编辑）
-- `backend/src/caigou/platform/base/service.py:693-695`（启用/停用）
-- `backend/src/caigou/platform/base/repository.py:376-380`（读取未加锁，也没有条件更新）
+经理已独立复跑：
+
+- Ruff 通过；
+- 严格 mypy 通过，46 个源文件；
+- 并发测试 `3 passed`；
+- 后端全量测试通过（Dev 报告 `216 passed`；经理运行退出码 0，输出因 `-qq` 未打印计数）。
 
 ## 目标
 
-1. 为 `update_base_data` 和 `change_base_data_status` 实现真正的并发乐观锁：
-   - 同一 `expected_version` 的并发写只能有一个成功；
-   - 失败方必须返回 409 `VERSION_CONFLICT`，带正确的 `currentVersion` / 当前摘要；
-   - 失败方不得写入业务变更审计，不得部分更新。
-2. 可选择行锁（`SELECT ... FOR UPDATE` 后再校验版本）或带 `WHERE version = :expected` 的条件更新；必须保证在 PostgreSQL `READ COMMITTED` 下成立。
-3. 不得通过串行化全表、进程内锁或牺牲组织范围检查来规避。
-4. 保持现有 API 路径、请求/响应字段、错误码、审计动作和前端契约不变。
-5. 新增回归测试：
-   - 至少覆盖两个独立数据库会话并发编辑同一基础数据，断言一个成功、一个 409、最终版本为 `2` 且内容为成功方的值；
-   - 至少覆盖两个独立数据库会话并发执行状态动作（可使用同一 `activate`/`deactivate` 或相反动作），断言只有一个成功、最终版本只增加一次；
-   - 测试必须在旧实现上失败、修复后通过，不得使用空断言或只测顺序请求。
-6. 在 `implementation.md` 追加 revision 6 小节：根因、修复方式、并发测试证据、实际验证结果、残余风险。
+对 `main...71b7fa5` 做完整复审，重新判定是否可以 `PASS`。必须重点验证：
+
+1. 行锁是否确实覆盖“读取版本 → 校验 → 写入 → 提交”的竞态窗口；
+2. `populate_existing()` 是否确保 ORM 身份映射读取到最新已提交版本；
+3. 编辑与启停两条路径是否都修复，是否有一处遗漏；
+4. 并发失败方是否返回 409 语义、读取正确的 `currentVersion`，且不写业务审计；
+5. 组织范围检查是否仍在持锁前执行，越权行为是否保持 404；
+6. 新增并发测试是否真能区分旧/新实现，是否依赖固定 `sleep`、是否可能假通过；
+7. 修复是否引入死锁、长时间持锁或 API/前端契约变化；
+8. 首次审查的 8 项偏差是否仍判定合理；
+9. 全量代码、迁移、权限、审计和测试覆盖是否仍满足需求/设计。
+
+## 已知偏差（逐项判定）
+
+1. 前端用响应 `version` 组装 `If-Match`，未解析响应 `ETag` 头。
+2. 导入复用认证依赖已开启的请求级事务并提交。
+3. 基础数据状态动作 409 时失效列表查询并提示，不打开详情重填。
+4. 供应商详情抽屉额外展示编码、外部 ID、统一编码、版本和同步时间。
+5. 菜单动作过滤只应用于 SPEC-03 新增菜单项，既有 IAM 菜单保持原行为。
+6. 文件选择使用原生 `<input type="file">`，未使用 antd `Upload`。
+7. 汇率登记请求体不发送 `attachmentId`（设计文字为固定 `null`）。
+8. 基础数据列表/详情使用 `response_model_exclude_none=True` 省略不适用字段。
 
 ## 必读
 
 - `AGENTS.md`
-- `docs/development/MANAGER_PLAYBOOK.md` §5.4、§10、§11
-- `docs/delivery/SPEC-03-01/design.md` §5.2（只读，不得修改）
-- `docs/delivery/SPEC-03-01/implementation.md`
-- `docs/delivery/SPEC-03-01/code-review.md` 第 4、7 节
-- `backend/src/caigou/platform/base/service.py`
-- `backend/src/caigou/platform/base/repository.py`
-- `backend/tests/api/test_base_data.py`
-- `backend/tests/integration/` 现有真实 PostgreSQL 测试模式
+- `docs/development/MANAGER_PLAYBOOK.md` §5.5、§9、§10
+- `docs/specs/SPEC-03-base-data-and-suppliers/spec.md`
+- `docs/delivery/SPEC-03-01/requirements.md`
+- `docs/delivery/SPEC-03-01/design.md` §2～§7
+- `docs/delivery/SPEC-03-01/implementation.md`，尤其第 8 节
+- `git diff main...71b7fa5`
+- `backend/src/caigou/platform/base/{repository,service}.py`
+- `backend/tests/integration/test_base_concurrency.py`
+- 首次审查 `code-review.md` 作为历史输入，但不得沿用其结论
 
 ## 交付物
 
-- 修复后的后端基础数据服务/仓储代码。
-- 真实 PostgreSQL 并发回归测试（优先放在 `backend/tests/integration/`）。
-- `docs/delivery/SPEC-03-01/implementation.md` 的 revision 6 追加记录。
+只写 `docs/delivery/SPEC-03-01/code-review.md`，覆盖首次审查内容，章节顺序：
+
+- `## 1. 审查结论`
+- `## 2. 审查范围与证据`
+- `## 3. 需求与设计一致性`
+- `## 4. 后端正确性、安全与迁移`
+- `## 5. 前端正确性、权限与错误处理`
+- `## 6. 测试覆盖与质量门禁`
+- `## 7. 发现`
+- `## 8. 残余风险`
+
+要求：
+
+- 结论只能是 `PASS` 或 `CHANGES_REQUESTED`。
+- 若结论为 `PASS`，全文不得出现 `CHANGES_REQUESTED` 字样。
+- 每个发现必须包含严重级别（`BLOCKER` / `MAJOR` / `MINOR` / `NIT`）、`file:line` 和证据；没有发现时写“未发现”。
+- 必须单独写明“首次审查遗漏的并发缺陷”的复审结论，以及新测试是否能捕获旧实现。
+- AC-01～AC-09 必须映射覆盖证据。
+- 若仍有 `BLOCKER`/`MAJOR`，不得给 `PASS`。
 
 ## 禁止事项
 
-- 不修改需求、设计、前端、迁移、任务契约、Spec、workflow、bridge 或交付元数据。
-- 不降低组织范围检查；并发失败方仍必须先通过对象级范围检查。
-- 不把 409 改成 500、422 或静默重试覆盖。
-- 不删除或弱化既有顺序 428/409 测试。
-- 不新增第三方依赖。
-- 不执行 commit/push/merge/force push；由经理发布。
-- 不声称未执行的测试通过。
+- 不修改任何产品代码、测试、fixtures、迁移、需求、设计、任务契约、Spec、workflow、bridge 或交付元数据。
+- 不执行 `git add`、`git commit`、`git push`、`git merge`、`git rebase`、`git checkout` 等写操作。
+- 不运行会修改工作区或数据库状态的命令；不得连接生产环境。
+- 不代替 QA 出测试报告，不决定是否上线。
+- 不把经理的验证结果直接当作自己的证据；需要时自行抽查。
+- 不声称未执行的命令通过。
 
 ## 验证
 
-实际执行元数据中的三条命令。若 worktree 依赖缺失，可使用主仓库已安装依赖的等价 `uv run --directory ... --no-sync`，并在报告中写明；不得修改依赖版本。
+实际执行元数据中的两条命令，确认章节齐全且包含明确结论。另需人工自检：
 
-额外人工自检：
-
-- 并发编辑只有一个 200，另一个 409；
-- 并发状态动作只有一个 200，版本只增加一次；
-- 失败方没有业务审计记录；
-- 组织越权仍返回 404/403，不因加锁改变；
-- `implementation.md` 记录真实命令与结果。
+- 行锁修复在 PostgreSQL `READ COMMITTED` 下成立；
+- 并发编辑与并发状态动作都只有一个成功；
+- 失败方无业务审计、版本只增加一次；
+- 8 项已知偏差逐项判定；
+- AC-01～AC-09 均有覆盖结论。
 
 ## 报告格式
 
@@ -136,8 +161,8 @@ TL 首次代码审查给出 `PASS`，但经理独立复核发现基础数据乐�
 
 1. 任务号与 revision。
 2. 状态：完成 / 阻塞 / 失败。
-3. 根因与修复方案。
-4. 修改文件清单。
-5. 并发测试设计与旧实现失败/新实现通过的证据。
-6. 实际验证命令与结果。
-7. 残余风险。
+3. 审查结论：`PASS` 或 `CHANGES_REQUESTED`。
+4. 审查范围与实际执行的命令。
+5. 并发缺陷复审结论与新测试有效性判断。
+6. 发现数量及最高严重级别。
+7. 残余风险和是否建议进入 QA。
