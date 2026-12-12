@@ -67,6 +67,14 @@ def claude_bin() -> str:
     return os.environ.get("AGENT_BRIDGE_CLAUDE_BIN", "claude")
 
 
+def gh_bin() -> str:
+    return os.environ.get("AGENT_BRIDGE_GH_BIN", "gh")
+
+
+def codex_bin() -> str:
+    return os.environ.get("AGENT_BRIDGE_CODEX_BIN", "codex")
+
+
 def _pid_alive(pid: int | None) -> bool:
     if not pid:
         return False
@@ -235,6 +243,7 @@ def submit_task(
     worktree: str | Path | None = None,
     branch: str | None = None,
     base_sha: str | None = None,
+    start_sha: str | None = None,
     timeout_seconds: int | None = None,
     system_prompt: str | None = None,
 ) -> dict[str, Any]:
@@ -258,6 +267,7 @@ def submit_task(
         "worktree": str(Path(worktree).expanduser().resolve()) if worktree else None,
         "branch": branch,
         "base_sha": base_sha,
+        "start_sha": start_sha,
         "timeout_seconds": timeout_seconds,
         "system_prompt": system_prompt,
         "created_at": now(),
@@ -279,6 +289,7 @@ def submit_task(
         "worktree": request["worktree"],
         "branch": branch,
         "base_sha": base_sha,
+        "start_sha": start_sha,
         "timeout_seconds": timeout_seconds,
         "runner_pid": None,
         "exit_code": None,

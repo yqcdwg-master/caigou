@@ -8,10 +8,12 @@ from pathlib import Path
 
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from agent_bridge import core, delivery
+    from agent_bridge import core, delivery, diagnostics, publish
+    from agent_bridge.contract import ROLES
     from agent_bridge.errors import BridgeError
 else:
-    from . import core, delivery
+    from . import core, delivery, diagnostics, publish
+    from .contract import ROLES
     from .errors import BridgeError
 
 
@@ -90,6 +92,46 @@ def build_parser() -> argparse.ArgumentParser:
     close.add_argument("task_id")
     close.add_argument("--reason", required=True)
     close.add_argument("--json", action="store_true")
+
+    publish_stage = subparsers.add_parser(
+        "publish-stage", help="校验路径后以角色身份提交并推送 task 分支"
+    )
+    publish_stage.add_argument("task_id")
+    publish_stage.add_argument("--role", required=True, choices=list(ROLES))
+    publish_stage.add_argument("--message", required=True)
+    publish_stage.add_argument("--json", action="store_true")
+
+    publish_pr = subparsers.add_parser(
+        "publish-dev-pr", help="以 Dev 身份创建或更新 Draft PR"
+    )
+    publish_pr.add_argument("task_id")
+    publish_pr.add_argument("--title", required=True)
+    publish_pr.add_argument("--message", required=True)
+    publish_pr.add_argument("--body")
+    publish_pr.add_argument("--json", action="store_true")
+
+    task_diff = subparsers.add_parser("get-task-diff", help="查看 base SHA 到当前的 diff")
+    task_diff.add_argument("task_id")
+    diff_mode = task_diff.add_mutually_exclusive_group()
+    diff_mode.add_argument("--stat", action="store_true")
+    diff_mode.add_argument("--name-only", action="store_true")
+    task_diff.add_argument("--json", action="store_true")
+
+    merge = subparsers.add_parser("merge-delivery", help="通过 gh squash merge 交付 PR")
+    merge.add_argument("task_id")
+    merge.add_argument("--message", required=True)
+    merge.add_argument("--json", action="store_true")
+
+    cleanup = subparsers.add_parser("cleanup-delivery", help="清理终态交付的 worktree 与分支")
+    cleanup.add_argument("task_id")
+    cleanup.add_argument("--force", action="store_true")
+    cleanup.add_argument("--json", action="store_true")
+
+    doctor_parser = subparsers.add_parser("doctor", help="检查本机依赖与 MCP 注册状态")
+    doctor_parser.add_argument("--json", action="store_true")
+
+    install = subparsers.add_parser("install-mcp", help="幂等注册 Codex MCP")
+    install.add_argument("--json", action="store_true")
     return parser
 
 
@@ -177,6 +219,83 @@ def main() -> int:
                 print(json.dumps(payload, ensure_ascii=False, indent=2))
             else:
                 print(f"{args.task_id} CLOSED  reason={args.reason}")
+            return 0
+        elif args.command == "publish-stage":
+            payload = publish.publish_stage(
+                args.task_id, args.role, args.message
+            )
+            if args.json:
+                print(json.dumps(payload, ensure_ascii=False, indent=2))
+            else:
+                print(
+                    f"{payload['task_id']} {payload['role']} -> "
+                    f"{payload['commit_sha'][:12]} on {payload['branch']}"
+                )
+            return 0
+        elif args.command == "publish-dev-pr":
+            payload = publish.publish_dev_pr(
+                args.task_id,
+                args.title,
+                args.message,
+                body=args.body,
+            )
+            if args.json:
+                print(json.dumps(payload, ensure_ascii=False, indent=2))
+            else:
+                print(
+                    f"{payload['task_id']} Draft PR #{payload['pr_number']} "
+                    f"{payload['pr_url']}"
+                )
+            return 0
+        elif args.command == "get-task-diff":
+            payload = publish.get_task_diff(
+                args.task_id, stat=args.stat, name_only=args.name_only
+            )
+            if args.json:
+                print(json.dumps(payload, ensure_ascii=False, indent=2))
+            else:
+                print(payload["diff"] or "无差异")
+            return 0
+        elif args.command == "merge-delivery":
+            payload = publish.merge_delivery(args.task_id, args.message)
+            if args.json:
+                print(json.dumps(payload, ensure_ascii=False, indent=2))
+            else:
+                print(
+                    f"{payload['task_id']} MERGED commit={payload['merge_commit'] or '-'} "
+                    f"pr=#{payload['pr_number']}"
+                )
+            return 0
+        elif args.command == "cleanup-delivery":
+            payload = publish.cleanup_delivery(args.task_id, force=args.force)
+            if args.json:
+                print(json.dumps(payload, ensure_ascii=False, indent=2))
+            else:
+                print(
+                    f"{payload['task_id']} cleaned worktree={payload['removed_worktree']} "
+                    f"local={payload['deleted_local_branch']} "
+                    f"remote={payload['deleted_remote_branch']}"
+                )
+            return 0
+        elif args.command == "doctor":
+            payload = diagnostics.doctor()
+            if args.json:
+                print(json.dumps(payload, ensure_ascii=False, indent=2))
+            else:
+                for check in payload["checks"]:
+                    marker = "OK" if check["ok"] else "FAIL"
+                    print(f"[{marker}] {check['name']}: {check['detail']}")
+                print("doctor: " + ("ok" if payload["ok"] else "缺失依赖"))
+            return 0 if payload["ok"] else 1
+        elif args.command == "install-mcp":
+            payload = diagnostics.install_mcp()
+            if args.json:
+                print(json.dumps(payload, ensure_ascii=False, indent=2))
+            else:
+                print(
+                    f"MCP {payload['server']} registered -> "
+                    f"{payload['mcp_server']} ({payload['python']})"
+                )
             return 0
         else:
             raise SystemExit(f"未知命令: {args.command}")

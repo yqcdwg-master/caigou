@@ -8,9 +8,9 @@ from typing import Any
 
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from agent_bridge import core
+    from agent_bridge import core, delivery, diagnostics, publish
 else:
-    from . import core
+    from . import core, delivery, diagnostics, publish
 
 
 SERVER_INFO = {"name": "caigou-agent-bridge", "version": "0.1.0"}
@@ -94,6 +94,130 @@ TOOLS: list[dict[str, Any]] = [
             "required": ["job_id"],
         },
     },
+    {
+        "name": "create_delivery",
+        "description": "按任务契约创建交付、worktree 与交付材料，不启动员工。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "task_file": {"type": "string"},
+                "repo_root": {"type": "string"},
+            },
+            "required": ["task_file"],
+        },
+    },
+    {
+        "name": "dispatch_role_task",
+        "description": "按契约异步分派角色员工，记录 job start_sha。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "task_file": {"type": "string"},
+                "repo_root": {"type": "string"},
+                "model": {"type": "string"},
+                "max_budget_usd": {"type": "number"},
+            },
+            "required": ["task_file"],
+        },
+    },
+    {
+        "name": "get_delivery_status",
+        "description": "查询交付状态、manifest、审批 gate 和作业进度。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"task_id": {"type": "string"}},
+            "required": ["task_id"],
+        },
+    },
+    {
+        "name": "get_task_diff",
+        "description": "返回交付 base SHA 到当前 worktree 的 diff、变更列表和 diffstat。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "task_id": {"type": "string"},
+                "stat": {"type": "boolean", "default": False},
+                "name_only": {"type": "boolean", "default": False},
+            },
+            "required": ["task_id"],
+        },
+    },
+    {
+        "name": "record_user_approval",
+        "description": "记录用户原话审批并绑定产物 SHA-256；不得改写用户表述。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "task_id": {"type": "string"},
+                "gate": {
+                    "type": "string",
+                    "enum": ["requirements", "design", "release"],
+                },
+                "statement": {"type": "string"},
+                "reason": {"type": "string"},
+            },
+            "required": ["task_id", "gate", "statement"],
+        },
+    },
+    {
+        "name": "publish_stage",
+        "description": "校验全部变更路径后，以角色身份提交并推送 task/<TASK-ID>。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "task_id": {"type": "string"},
+                "role": {
+                    "type": "string",
+                    "enum": ["pm", "tl", "dev", "qa"],
+                },
+                "message": {"type": "string"},
+            },
+            "required": ["task_id", "role", "message"],
+        },
+    },
+    {
+        "name": "publish_dev_pr",
+        "description": "仅 Dev：发布当前阶段并创建/更新 Draft PR，不标记 Ready、不合并。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "task_id": {"type": "string"},
+                "title": {"type": "string"},
+                "message": {"type": "string"},
+                "body": {"type": "string"},
+            },
+            "required": ["task_id", "title", "message"],
+        },
+    },
+    {
+        "name": "merge_delivery",
+        "description": "release 审批和 checks 通过后，用 gh squash merge 到 main。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "task_id": {"type": "string"},
+                "message": {"type": "string"},
+            },
+            "required": ["task_id", "message"],
+        },
+    },
+    {
+        "name": "cleanup_delivery",
+        "description": "仅清理 MERGED/CLOSED/CANCELLED 交付的 worktree 与本地/远端任务分支。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "task_id": {"type": "string"},
+                "force": {"type": "boolean", "default": False},
+            },
+            "required": ["task_id"],
+        },
+    },
+    {
+        "name": "doctor",
+        "description": "检查 Git、gh 登录、Claude CLI、Python、桥目录和 MCP 注册状态。",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
 ]
 
 
@@ -120,6 +244,51 @@ def call_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     if name == "wait_for_task":
         timeout = min(float(arguments.get("timeout_seconds", 30)), 60.0)
         return core.wait_until_terminal(arguments["job_id"], timeout_seconds=timeout)
+    if name == "create_delivery":
+        return delivery.create_delivery(
+            arguments["task_file"], repo_root=arguments.get("repo_root")
+        )
+    if name == "dispatch_role_task":
+        return delivery.dispatch(
+            arguments["task_file"],
+            repo_root=arguments.get("repo_root"),
+            model=arguments.get("model"),
+            max_budget_usd=arguments.get("max_budget_usd"),
+        )
+    if name == "get_delivery_status":
+        return delivery.delivery_status(arguments["task_id"])
+    if name == "get_task_diff":
+        return publish.get_task_diff(
+            arguments["task_id"],
+            stat=bool(arguments.get("stat", False)),
+            name_only=bool(arguments.get("name_only", False)),
+        )
+    if name == "record_user_approval":
+        return delivery.record_approval(
+            arguments["task_id"],
+            arguments["gate"],
+            arguments["statement"],
+            reason=str(arguments.get("reason", "")),
+        )
+    if name == "publish_stage":
+        return publish.publish_stage(
+            arguments["task_id"], arguments["role"], arguments["message"]
+        )
+    if name == "publish_dev_pr":
+        return publish.publish_dev_pr(
+            arguments["task_id"],
+            arguments["title"],
+            arguments["message"],
+            body=arguments.get("body"),
+        )
+    if name == "merge_delivery":
+        return publish.merge_delivery(arguments["task_id"], arguments["message"])
+    if name == "cleanup_delivery":
+        return publish.cleanup_delivery(
+            arguments["task_id"], force=bool(arguments.get("force", False))
+        )
+    if name == "doctor":
+        return diagnostics.doctor()
     raise KeyError(f"未知工具: {name}")
 
 

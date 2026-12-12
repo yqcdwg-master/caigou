@@ -311,6 +311,104 @@ def test_release_stales_when_head_changes(
     assert gates["release"]["stale"] is True
 
 
+def record_release(task_id: str, record: dict[str, Any]) -> dict[str, Any]:
+    docs = docs_dir(record)
+    (docs / "test-report.md").write_text("tests pass\n", encoding="utf-8")
+    (docs / "release.md").write_text("dry-run plan\n", encoding="utf-8")
+    return delivery.record_approval(task_id, "release", "批准上线")
+
+
+def commit_delivery_metadata(worktree: Path, task_id: str) -> None:
+    git(
+        worktree,
+        "add",
+        f"docs/delivery/{task_id}/approvals.toml",
+        f"docs/delivery/{task_id}/manifest.toml",
+    )
+    git(worktree, "commit", "-m", "record release approval")
+
+
+def test_release_approval_survives_followup_metadata_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = prepare(tmp_path, monkeypatch)
+    contract = write_contract(tmp_path / "task.md", "MGR-R01")
+    record = delivery.create_delivery(contract, repo_root=repo)
+    approve_requirements_and_design("MGR-R01", record)
+    record_release("MGR-R01", record)
+
+    worktree = Path(record["worktree"])
+    commit_delivery_metadata(worktree, "MGR-R01")
+    gates = delivery_docs.gate_states(worktree, "MGR-R01")
+    assert gates["release"]["status"] == "approved"
+    assert gates["release"]["stale"] is False
+
+
+def test_release_approval_stales_after_code_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = prepare(tmp_path, monkeypatch)
+    contract = write_contract(tmp_path / "task.md", "MGR-R02")
+    record = delivery.create_delivery(contract, repo_root=repo)
+    approve_requirements_and_design("MGR-R02", record)
+    record_release("MGR-R02", record)
+
+    worktree = Path(record["worktree"])
+    commit_delivery_metadata(worktree, "MGR-R02")
+    (worktree / "src").mkdir()
+    (worktree / "src" / "app.py").write_text("print('x')\n", encoding="utf-8")
+    git(worktree, "add", "src/app.py")
+    git(worktree, "commit", "-m", "add code after approval")
+
+    gates = delivery_docs.gate_states(worktree, "MGR-R02")
+    assert gates["release"]["status"] == "stale"
+    assert gates["release"]["stale"] is True
+
+
+def test_release_approval_rejects_adjacent_non_metadata_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = prepare(tmp_path, monkeypatch)
+    contract = write_contract(tmp_path / "task.md", "MGR-R03")
+    record = delivery.create_delivery(contract, repo_root=repo)
+    approve_requirements_and_design("MGR-R03", record)
+    record_release("MGR-R03", record)
+
+    worktree = Path(record["worktree"])
+    (worktree / "src").mkdir()
+    (worktree / "src" / "app.py").write_text("print('adjacent')\n", encoding="utf-8")
+    git(worktree, "add", "src/app.py")
+    git(worktree, "commit", "-m", "adjacent code commit")
+
+    gates = delivery_docs.gate_states(worktree, "MGR-R03")
+    assert gates["release"]["status"] == "stale"
+    assert gates["release"]["stale"] is True
+
+
+def test_release_approval_stales_when_head_not_adjacent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = prepare(tmp_path, monkeypatch)
+    contract = write_contract(tmp_path / "task.md", "MGR-R04")
+    record = delivery.create_delivery(contract, repo_root=repo)
+    approve_requirements_and_design("MGR-R04", record)
+    record_release("MGR-R04", record)
+
+    worktree = Path(record["worktree"])
+    commit_delivery_metadata(worktree, "MGR-R04")
+    manifest = docs_dir(record) / "manifest.toml"
+    manifest.write_text(
+        manifest.read_text(encoding="utf-8") + "\n# second followup\n",
+        encoding="utf-8",
+    )
+    git(worktree, "add", "docs/delivery/MGR-R04/manifest.toml")
+    git(worktree, "commit", "-m", "second metadata commit")
+
+    gates = delivery_docs.gate_states(worktree, "MGR-R04")
+    assert gates["release"]["status"] == "stale"
+    assert gates["release"]["stale"] is True
+
+
 def test_close_delivery_requires_no_active_job_and_frees_quota(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
