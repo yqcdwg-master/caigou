@@ -1,14 +1,14 @@
-# 任务契约：SPEC-03-01 测试证据提交状态校正
+# 任务契约：SPEC-03-01 前端汇率测试确定性修复
 
-你是受开发经理管理的 QA Claude Code 员工。测试稳定性修复已由经理发布为 `a91e483`；本次只校正 `test-report.md` 和 `release.md` 中“未提交/待提交”的过期表述，并补充新 commit 证据；不修改测试或生产代码。
+你是受开发经理管理的 QA Claude Code 员工。本次只修复 `FxRatesPage` 测试在 CI 上超过 20 秒超时的问题，并更新测试与发布证据；不得修改生产代码、需求、设计或其他角色产物。
 
 <!--
 task_id = "SPEC-03-01"
-title = "测试证据提交状态校正"
+title = "前端汇率测试确定性修复"
 spec = "SPEC-03-base-data-and-suppliers"
 role = "qa"
 phase = "qa"
-revision = 10
+revision = 11
 created_at = "2026-12-13"
 updated_at = "2026-12-13"
 manager = "codex"
@@ -16,10 +16,16 @@ base_branch = "main"
 allowed_paths = [
   "docs/delivery/SPEC-03-01/test-report.md",
   "docs/delivery/SPEC-03-01/release.md",
+  "frontend/src/app/pages/FxRatesPage.test.tsx",
+  "frontend/src/test/",
 ]
 forbidden_paths = [
   "backend/",
-  "frontend/",
+  "frontend/src/app/pages/FxRatesPage.tsx",
+  "frontend/src/shared/",
+  "frontend/package.json",
+  "frontend/vite.config.ts",
+  "frontend/pnpm-lock.yaml",
   ".github/",
   "docs/tasks/",
   "docs/specs/",
@@ -42,54 +48,90 @@ allowed_tools = [
   "Bash(git log:*)",
   "Bash(git show:*)",
   "Bash(rg:*)",
+  "Bash(python3:*)",
+  "Bash(node:*)",
+  "Bash(pnpm:*)",
+  "Bash(uv run:*)",
 ]
-timeout_seconds = 1800
+timeout_seconds = 5400
 verification = [
   "test -s docs/delivery/SPEC-03-01/test-report.md",
   "test -s docs/delivery/SPEC-03-01/release.md",
-  "! rg -n '未提交|待经理安排提交' docs/delivery/SPEC-03-01/test-report.md docs/delivery/SPEC-03-01/release.md",
-  "rg -n 'a91e483' docs/delivery/SPEC-03-01/test-report.md docs/delivery/SPEC-03-01/release.md",
+  "! rg -n 'userEvent|user\\.type|user\\.click' frontend/src/app/pages/FxRatesPage.test.tsx",
+  "rg -n 'fireEvent\\.change|fireEvent\\.click|fireEvent\\.mouseDown' frontend/src/app/pages/FxRatesPage.test.tsx",
+  "python3 -c \"from pathlib import Path; t=Path('docs/delivery/SPEC-03-01/test-report.md').read_text(encoding='utf-8'); r=Path('docs/delivery/SPEC-03-01/release.md').read_text(encoding='utf-8'); assert '## 9. Revision 11' in t, 'test-report 缺少 revision 11 章节'; assert '### 5.4 Revision 11' in r, 'release 缺少 revision 11 章节'; assert '49041891411' in t and '49041891411' in r, '缺少 CI run 证据'; assert '20' in t and '超时' in t, '缺少 20 秒超时事实'; assert 'PASS' in t and 'dry-run' in r.lower(); print('revision 11 evidence OK')\"",
+  "cd frontend && node node_modules/vitest/vitest.mjs run src/app/pages/FxRatesPage.test.tsx --reporter=dot",
 ]
 -->
 
 ## 背景
 
-- QA revision 9 修复了 `frontend/src/app/pages/FxRatesPage.test.tsx` 的 antd Select 时序不稳定，并更新了测试/发布证据。
-- 经理已独立复跑单文件 5 次，每次 4/4 通过；随后将测试修复发布为 commit `a91e48370d2a46f2676aeea86708b2099e45d09d`。
-- 当前工作区干净；但 revision 9 报告中仍写有“测试修复未提交/待经理安排提交”等过期表述，需要校正为已提交事实。
+- PR #6 的 `frontend` CI 在 `ad2641f` 上仍失败：run `49041891411` 中，`FxRatesPage.test.tsx` 的两条用例在 20 秒处超时。
+- 上一轮已修复 `aria-expanded` 未展开问题；当前失败原因是测试交互仍大量使用 `userEvent.type/click`，在 CI 的 jsdom 环境中执行过慢，导致：
+  - `非法汇率（指数记法）被客户端拦截，不发送请求`
+  - `登记请求的 rate 为字符串且不包含 attachmentId`
+  两条用例均触发 `Test timed out in 20000ms`。
+- 经理本地连续 5 次复跑该文件均通过，每次 4/4，但单次约 17～18 秒；CI 环境更慢，必须降低测试交互成本，而不是提高超时。
+- revision 10 仅校正了测试证据中的提交状态，未修改测试交互。
+- 当前 `release` 审批为 `invalidated`，测试和证据稳定后仍需用户重新明确 `批准上线`。
 
 ## 目标
 
-1. 只修改 `docs/delivery/SPEC-03-01/test-report.md` 和 `docs/delivery/SPEC-03-01/release.md`。
-2. 将 revision 9 中“未提交”“待经理安排提交”“工作区可见”等表述改为：
-   - 测试修复已发布为 `a91e483`；
-   - 发布后工作区干净（除 bridge 编排元数据外）；
-   - `a91e483` 仅修改 `frontend/src/app/pages/FxRatesPage.test.tsx`、`test-report.md`、`release.md`、`manifest.toml`。
-3. 保留 revision 9 的根因、5 次复跑、全量门禁和 `dry-run` 声明，不删除历史。
-4. 明确当前测试结论仍为 `PASS`，release 审批已失效、待用户重新 `批准上线`。
-5. 不得重新运行或声称新的测试数字；沿用已记录的 5×4/4、26 文件/156 用例。
+1. 将 `FxRatesPage.test.tsx` 中所有表单交互改为确定性的 `fireEvent`：
+   - 打开 antd Select 保留 `fireEvent.mouseDown`；
+   - 输入框使用 `fireEvent.change`；
+   - 选项、按钮使用 `fireEvent.click`；
+   - 日期选择使用 `fireEvent.change`，必要时配合 `fireEvent.keyDown`/`fireEvent.blur`；
+   - 不保留 `userEvent` 导入、`user.type` 或 `user.click` 慢路径。
+2. 保留两条超时用例的全部业务断言：
+   - 指数记法被客户端拦截，且不发送登记请求；
+   - 登记请求的 `rate` 为字符串，且不包含 `attachmentId`。
+3. 不使用固定 `sleep`，不通过放大 `20_000ms` 超时或跳过用例来规避失败。
+4. 单文件连续 5 次通过，每次 4/4；记录每次耗时。
+5. 前端全量 `lint`、`typecheck`、`test`、`build` 通过，记录实际计数。
+6. 更新 `test-report.md` 与 `release.md`：
+   - 追加 revision 11 章节；
+   - 记录 `ad2641f` 的 CI run `49041891411` 与 20 秒超时事实；
+   - 记录确定性交互改造、5 次复跑和全量门禁结果；
+   - 保留历史失败事实，不删除既有 revision 9/10 记录；
+   - `release_mode` 仍为 `dry-run`，测试结论仍为 `PASS`；
+   - 明确 `release` 审批已失效、待用户重新批准。
 
 ## 必读
 
+- `AGENTS.md`
+- `docs/development/MANAGER_PLAYBOOK.md` §5.6、§9、§10
 - `docs/delivery/SPEC-03-01/test-report.md`
 - `docs/delivery/SPEC-03-01/release.md`
-- `git show --stat a91e483`
+- `frontend/src/app/pages/FxRatesPage.test.tsx`
+- `frontend/src/app/pages/FxRatesPage.tsx`
+- `frontend/package.json`
 
 ## 交付物
 
+- 更新后的 `frontend/src/app/pages/FxRatesPage.test.tsx`
 - 更新后的 `docs/delivery/SPEC-03-01/test-report.md`
 - 更新后的 `docs/delivery/SPEC-03-01/release.md`
 
 ## 禁止事项
 
-- 不修改任何代码、测试、配置、需求、设计、实现报告、代码审查、任务契约、Spec、workflow、bridge 或交付元数据。
-- 不执行 `git add/commit/push/merge/rebase/checkout`。
-- 不改变测试结论、审批状态或发布模式。
-- 不删除存在过的 CI 失败事实。
+- 不修改生产代码、API、权限、迁移、依赖、lockfile、workflow、bridge、任务契约、Spec、需求、设计、实现报告或代码审查。
+- 不提高单用例超时，不跳过用例，不写空断言，不使用固定 `sleep`。
+- 不执行 `git add`、`git commit`、`git push`、`git merge`、`git rebase`、`git checkout`。
+- 不改变业务断言或测试结论；测试失败时必须如实报告，不得掩盖。
+- 不把 `release_mode` 改为真实发布；本轮固定 `dry-run`。
+- 不决定上线，只更新 QA 测试与发布证据。
 
 ## 验证
 
-执行元数据中的四条命令：文件非空、过期表述已清除、两份文件都引用 `a91e483`。
+实际执行元数据中的全部命令，并额外运行：
+
+```bash
+cd frontend
+node node_modules/vitest/vitest.mjs run src/app/pages/FxRatesPage.test.tsx --reporter=dot
+```
+
+连续 5 次。随后运行 `pnpm lint`、`pnpm typecheck`、`pnpm test`、`pnpm build`；若本机 `pnpm` shim 不可用，可使用同一版本的缓存入口，但必须在报告中写明等价命令。
 
 ## 报告格式
 
@@ -97,5 +139,7 @@ verification = [
 
 1. 任务号与 revision。
 2. 状态。
-3. 修改的过期表述。
-4. 实际验证命令与结果。
+3. 测试交互改造内容。
+4. 5 次单文件复跑结果与每次耗时。
+5. 前端全量门禁结果。
+6. 更新的证据章节与验证命令结果。
