@@ -1,28 +1,27 @@
-# 任务契约：SPEC-03-01 基础数据与供应商 QA 测试与发布准备
+# 任务契约：SPEC-03-01 汇率页前端测试稳定性修复
 
-你是受开发经理管理的 QA Claude Code 员工。本阶段独立验证已通过代码审查的 SPEC-03-01 实现，产出测试报告和发布清单；不修改生产代码、需求或设计，不决定是否上线。
+你是受开发经理管理的 QA Claude Code 员工。本次只修复 `FxRatesPage` 测试中 antd 下拉交互的 CI 时序不稳定，并更新测试/发布证据；不修改生产代码、迁移或需求设计。
 
 <!--
 task_id = "SPEC-03-01"
-title = "基础数据与供应商 QA 测试与发布准备"
+title = "汇率页前端测试稳定性修复"
 spec = "SPEC-03-base-data-and-suppliers"
 role = "qa"
 phase = "qa"
-revision = 8
-created_at = "2026-12-12"
-updated_at = "2026-12-12"
+revision = 9
+created_at = "2026-12-13"
+updated_at = "2026-12-13"
 manager = "codex"
 base_branch = "main"
 allowed_paths = [
   "docs/delivery/SPEC-03-01/test-report.md",
   "docs/delivery/SPEC-03-01/release.md",
-  "backend/tests/",
+  "frontend/src/app/pages/FxRatesPage.test.tsx",
   "frontend/src/test/",
 ]
 forbidden_paths = [
-  "backend/src/",
-  "backend/migrations/",
-  "frontend/src/app/",
+  "backend/",
+  "frontend/src/app/pages/FxRatesPage.tsx",
   "frontend/src/shared/",
   ".github/",
   "docs/tasks/",
@@ -48,98 +47,91 @@ allowed_tools = [
   "Bash(rg:*)",
   "Bash(python3:*)",
   "Bash(pnpm:*)",
-  "Bash(uv run:*)",
+  "Bash(node:*)",
 ]
-timeout_seconds = 7200
+timeout_seconds = 5400
 verification = [
   "test -s docs/delivery/SPEC-03-01/test-report.md",
   "test -s docs/delivery/SPEC-03-01/release.md",
-  "python3 -c \"from pathlib import Path; t=Path('docs/delivery/SPEC-03-01/test-report.md').read_text(encoding='utf-8'); hs=['## 1. 测试环境与提交','## 2. 测试范围','## 3. 验收标准覆盖','## 4. 自动化与回归结果','## 5. 缺陷与风险','## 6. 结论与建议']; missing=[h for h in hs if h not in t]; assert not missing, missing; r=Path('docs/delivery/SPEC-03-01/release.md').read_text(encoding='utf-8'); rh=['## 1. 发布前检查','## 2. Dry-run 步骤','## 3. 回滚方案','## 4. 监控与责任人','## 5. 上线建议']; rmissing=[h for h in rh if h not in r]; assert not rmissing, rmissing; assert 'dry-run' in r.lower(); print('qa artifacts OK')\"",
+  "cd frontend && pnpm test -- src/app/pages/FxRatesPage.test.tsx",
+  "cd frontend && pnpm lint && pnpm typecheck && pnpm test && pnpm build",
 ]
 -->
 
 ## 背景
 
-SPEC-03-01 已完成实现和 TL 复审：
+`SPEC-03-01` 已通过 QA，但 PR #6 的 `frontend` CI 在 push `6b52a6c`（仅发布审批元数据）后连续两次失败：
 
-- 需求 SHA-256：`3bac93e330f717be2ddce50f983ff43abef2b98772f415b120d4ffcc8cf9120f`
-- 设计 SHA-256：`df0051ae32211ce18b91515fd6b41e4853bea471af92062da564b0a2d6a9f947`
-- 后端实现：`c733237`
-- 前端实现：`e04e724`
-- 并发修复：`71b7fa5`
-- TL 复审 `PASS`：`a0c3f4a`
+- 测试文件：`frontend/src/app/pages/FxRatesPage.test.tsx`
+- 失败用例：
+  - `非法汇率（指数记法）被客户端拦截，不发送请求`
+  - `登记请求的 rate 为字符串且不包含 attachmentId`
+- 失败断言：`expect(combobox).toHaveAttribute('aria-expanded', 'true')`
+- 实际：`aria-expanded="false"`；测试等待后仍未打开 antd Select
+- 同一文件在本地和首次 CI 曾通过，说明是测试交互时序不稳定，而非产品断言失效。
 
-TL 复审结论：无未解决 BLOCKER/MAJOR；剩余 MINOR/NIT 为测试同步条件、辅助函数命名和加锁前置条件文档，不阻塞。首次审查遗漏的基础数据并发丢失更新已由 `71b7fa5` 修复，新增真实 PostgreSQL 并发用例经理独立复跑 `3 passed`。
+经理已按制度追加 `release` invalidated 事件，当前 manifest 为 `REWORK`，需修复测试后重新测试和审批。
 
 ## 目标
 
-1. 在目标 commit `a0c3f4a`（若 head 仅为其后元数据提交，以实际代码提交为准）上独立复跑后端和前端全量门禁。
-2. 按需求 AC-01～AC-09 设计并执行测试，记录用例、环境、实际结果和证据。
-3. 重点验证：
-   - 供应商导入成功、重复提交、结构错误零写入、422 逐行错误；
-   - 供应商状态文字与风险、组织参数不可覆盖；
-   - 基础数据编码/组织范围/停用识别；
-   - 基础数据编辑与启停的并发锁：恰好一个成功、失败方 409、版本只 +1、无业务审计；
-   - 汇率十进制字符串精度、无附件、重复登记；
-   - 未授权 403/404、入口隐藏和拒绝审计；
-   - 前端路由守卫、动作按钮、problem+json 展示、409 刷新。
-4. 产出 `test-report.md`：
-   - 测试环境与 commit SHA；
-   - 测试范围和方法；
-   - AC-01～AC-09 映射；
-   - 自动化命令与实际输出/计数；
-   - 回归范围与结果；
-   - 缺陷、严重级别、复现步骤；
-   - 未覆盖项与残余风险；
-   - 明确的测试结论（通过/不通过）和建议，但不决定上线。
-5. 产出 `release.md`：
-   - 发布前检查清单；
-   - 本地 dry-run 步骤和预期结果；
-   - 迁移升级/回滚演练；
-   - 回滚触发条件、步骤、验证；
-   - 监控项和责任人（角色，不写真实人名）；
-   - go/no-go 建议（不是决定）。
-6. 如需补测试，只可在 `backend/tests/` 或 `frontend/src/test/` 增加测试/夹具；不得修改生产代码、迁移或页面。
+1. 修复 `selectOption` 辅助函数的 antd Select 打开方式，消除 CI 时序不稳定：
+   - 优先使用 antd 可靠响应的事件（如 `fireEvent.mouseDown(combobox)` 或点击实际 selector 容器）；
+   - 不要使用固定 `sleep`；
+   - `waitFor` 应有合理超时，但不得通过大幅增加测试总时长掩盖问题；
+   - 选择选项、关闭下拉的等待仍需保留。
+2. 保持两个测试的业务断言不变：非法指数记法被拦截、`rate` 为字符串、请求不含 `attachmentId`。
+3. 只修改 `frontend/src/app/pages/FxRatesPage.test.tsx`（必要时可提取 `frontend/src/test/` 下辅助函数）；不得修改 `FxRatesPage.tsx` 或任何生产代码。
+4. 实际验证：
+   - 单独运行 `FxRatesPage.test.tsx` 至少 5 次，全部通过；
+   - 运行前端全量 `lint`、`typecheck`、`test`、`build`，全部通过；
+   - 记录实际命令、计数、耗时和任何警告。
+5. 更新 `test-report.md`：
+   - 增加 revision 9 小节，记录 CI 失败、根因、修复、稳定性复跑结果；
+   - 更新测试环境/目标 commit/前端测试结论；
+   - 不得删除既有 216/156 等历史证据，只追加说明。
+6. 更新 `release.md`：
+   - 发布前检查中前端门禁状态改为修复后的最新结果；
+   - 记录该测试稳定性修复和残余风险；
+   - `release_mode` 仍为 `dry-run`，不得声称生产发布。
 
 ## 必读
 
 - `AGENTS.md`
-- `docs/development/MANAGER_PLAYBOOK.md` §5.6、§10、§13
-- `docs/specs/SPEC-03-base-data-and-suppliers/spec.md`
-- `docs/delivery/SPEC-03-01/requirements.md`
-- `docs/delivery/SPEC-03-01/design.md` §3～§8
-- `docs/delivery/SPEC-03-01/implementation.md`
-- `docs/delivery/SPEC-03-01/code-review.md`
-- `README.md` 的测试与验证命令；`backend/README.md` 的测试环境说明
-- `backend/tests/integration/test_base_concurrency.py`
-- 前端 `package.json`、现有测试与 MSW handlers
+- `docs/development/MANAGER_PLAYBOOK.md` §5.6、§10
+- `docs/delivery/SPEC-03-01/test-report.md`
+- `docs/delivery/SPEC-03-01/release.md`
+- `docs/delivery/SPEC-03-01/code-review.md` §6
+- `frontend/src/app/pages/FxRatesPage.test.tsx`
+- `frontend/src/app/pages/FxRatesPage.tsx`（只读）
+- `frontend/package.json`、测试 setup 与 MSW handlers
 
 ## 交付物
 
-- `docs/delivery/SPEC-03-01/test-report.md`（必须使用元数据校验的 6 个章节）
-- `docs/delivery/SPEC-03-01/release.md`（必须使用元数据校验的 5 个章节，明确 `dry-run`）
-- 可选：`backend/tests/`、`frontend/src/test/` 下的补充测试或夹具
+- 修复后的 `frontend/src/app/pages/FxRatesPage.test.tsx`
+- 更新后的 `docs/delivery/SPEC-03-01/test-report.md`
+- 更新后的 `docs/delivery/SPEC-03-01/release.md`
+- 可选：`frontend/src/test/` 下的稳定辅助函数
 
 ## 禁止事项
 
-- 不修改生产代码、迁移、页面、API client、权限、需求、设计、实现报告、代码审查、任务契约、Spec、workflow、bridge 或交付元数据。
-- 不执行 `git add`、`git commit`、`git push`、`git merge`、`git rebase`、`git checkout` 等写操作。
-- 不连接或修改生产环境、生产数据库；不得执行真实部署、DNS/证书/配置变更。
-- 不把 `release_mode` 改为真实发布；本轮固定 `dry-run`。
-- 不用空测试、跳过测试或未执行命令冒充通过；记录命令、计数、警告和失败。
-- 不决定是否上线；只给 go/no-go 建议。
-- 不降低门槛：任何 BLOCKER/MAJOR 缺陷必须明确列为不通过。
+- 不修改生产代码、`FxRatesPage.tsx`、其他页面、API client、权限、迁移、需求、设计、实现报告、代码审查、任务契约、Spec、workflow、bridge 或交付元数据。
+- 不删除或弱化两个失败用例的断言；不得跳过测试、使用 `test.skip`、`--passWithNoTests` 或空断言。
+- 不使用固定 `sleep` 掩盖时序。
+- 不执行 `git add`、`git commit`、`git push`、`git merge`、`git rebase`。
+- 不连接生产环境，不执行真实部署。
+- 不声称未执行的命令通过。
 
 ## 验证
 
-实际执行元数据中的三条命令。另需实际运行（或明确记录未运行及原因）：
+实际执行元数据中的命令。若本机 `pnpm` corepack shim 损坏，可使用缓存 pnpm 10.28.2 的 Node 入口执行同一 `package.json` 脚本，并在报告中写明等价命令；不得修改依赖或 lockfile。
 
-- 后端 Ruff、严格 mypy、全量 pytest（真实 PostgreSQL 测试库）；
-- 前端 `pnpm lint`、`pnpm typecheck`、`pnpm test`、`pnpm build`；
-- 基础数据并发测试、导入并发/幂等测试；
-- 迁移升级/回滚 dry-run。
+额外自检：
 
-若 worktree 依赖缺失，可使用主仓库已安装依赖的等价 `uv run --directory ... --no-sync` 或 `pnpm install --frozen-lockfile`；不得修改依赖版本或 lockfile。
+- `FxRatesPage.test.tsx` 连续 5 次全绿；
+- 全量前端 26 文件/156 用例全绿；
+- 生产代码无 diff；
+- `test-report.md` 和 `release.md` 不夸大结果；
+- `release.md` 仍明确 `dry-run`。
 
 ## 报告格式
 
@@ -147,9 +139,7 @@ TL 复审结论：无未解决 BLOCKER/MAJOR；剩余 MINOR/NIT 为测试同步�
 
 1. 任务号与 revision。
 2. 状态：完成 / 阻塞 / 失败。
-3. 测试环境与目标 commit。
-4. 实际执行的命令与结果（含计数、警告、失败）。
-5. AC-01～AC-09 覆盖表。
-6. 缺陷清单及严重级别。
-7. dry-run 与回滚结果。
-8. 测试结论与 go/no-go 建议。
+3. 根因与修复方式。
+4. 修改文件清单。
+5. 5 次稳定性复跑与全量门禁的实际结果。
+6. 残余风险。
