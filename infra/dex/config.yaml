@@ -1,0 +1,93 @@
+# 采购系统开发环境 Dex 配置。
+#
+# 仅用于本地开发和测试：
+# - 所有账号密码统一为 password；
+# - 禁止共享、预发布或生产使用；
+# - 生产身份由公司 OIDC/SSO 提供，见 SPEC-02。
+#
+# bcrypt hash 由以下命令生成（不要手写或复用生产密码）：
+#   htpasswd -bnBC 10 "" password | tr -d ':\n'
+#
+# 身份映射：前端请求 scope 必须包含 federated:id。Dex 的 id_token.sub 是
+# opaque 编码，后端 dex 适配器改用 federated_claims.user_id（connector_id=local）
+# 与下面 staticPasswords.userID 对齐，见 SPEC-02 §6.1、§7.2。
+
+issuer: http://localhost:5556/dex
+
+storage:
+  type: sqlite3
+  config:
+    file: /var/dex/dex.db
+
+web:
+  http: 0.0.0.0:5556
+  allowedOrigins:
+    - http://localhost:5173
+
+staticClients:
+  - id: caigou-web
+    name: 采购系统 Web
+    public: true
+    redirectURIs:
+      - http://localhost:5173/auth/callback
+
+enablePasswordDB: true
+staticPasswords:
+  - email: applicant@example.com
+    hash: "$2y$10$D/tgIxxHktZKZHIXZH9d8e0FO1hn5sWjpQatAmC.A4AYkRYUUCcki"
+    username: applicant
+    userID: dev-applicant
+    emailVerified: true
+  - email: applicant2@example.com
+    hash: "$2y$10$3oSode0SFM1R1uuAVYGum.IL2sEXk1eLoZHluVp3kKQLlLunQ3xSi"
+    username: applicant2
+    userID: dev-applicant-2
+    emailVerified: true
+  - email: buyer@example.com
+    hash: "$2y$10$SAtfASVazFe74DnU3uYKG.ITEMJIqdOwrh1fdCAiXpM7qKWE1R3Wq"
+    username: buyer
+    userID: dev-buyer
+    emailVerified: true
+  - email: deptbuyer@example.com
+    hash: "$2y$10$F0HGfjv5m7eSi0AYw1EZVOOeDEPrAztoC15Kxu.2bdRaNjD2ZiS0u"
+    username: deptbuyer
+    userID: dev-dept-buyer
+    emailVerified: true
+  - email: manager@example.com
+    hash: "$2y$10$WuHAMUQ82RP4KeYl3ZeHautjtsxD6arhWMgavNXB4RQ01urhQX/JK"
+    username: manager
+    userID: dev-manager
+    emailVerified: true
+  - email: manager2@example.com
+    hash: "$2y$10$.zN7rihb/0y55DrLtzBYVesuYUEUtwcs6txqHm5ulxzqaRxAMu69i"
+    username: manager2
+    userID: dev-manager-2
+    emailVerified: true
+  - email: receiver@example.com
+    hash: "$2y$10$Y2u5MyIPI4NcNDyEZES1Je2chQeFqENGChg414aI9am3afonEm9hG"
+    username: receiver
+    userID: dev-receiver
+    emailVerified: true
+  - email: finance@example.com
+    hash: "$2y$10$OJFbba96S/y.zkgbZdPIuuYM9RwuGaCxxILL7H9DqAYAJDxBLZxny"
+    username: finance
+    userID: dev-finance
+    emailVerified: true
+  - email: auditor@example.com
+    hash: "$2y$10$1yJcy/meSVwF69/Kas6Ge.AURyfYtF4TimSVOOjAdAdRdQoB.YyJ."
+    username: auditor
+    userID: dev-auditor
+    emailVerified: true
+  - email: admin@example.com
+    hash: "$2y$10$9kSPMC/c.7jFBrtIClH5e.l3QtXGq9sFWw2OTRxW0ls3pmflViOKy"
+    username: admin
+    userID: dev-admin
+    emailVerified: true
+  - email: disabled@example.com
+    hash: "$2y$10$C8bcgLNSXzGVBxji69pDeuHwf61tqm7iaEAGxbqfRPgcqraYUWJ/K"
+    username: disabled
+    userID: dev-disabled
+    emailVerified: true
+
+oauth2:
+  skipApprovalScreen: true

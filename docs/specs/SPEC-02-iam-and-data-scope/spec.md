@@ -254,6 +254,14 @@ OR (scope_type = 'ALL_AUDIT' AND org_id IS NULL AND dept_id IS NULL)
 - 生产 `oidc` 模式默认校验 **JWT access token**，并要求公司 IdP 为 API 注册独立 audience。若公司只签发 opaque access token，生产接入任务必须实现 `userinfo`/introspection 适配器（本 Spec 预留接口，不实现具体公司参数）。
 - 不允许把“开发环境用 `id_token`”静默带入生产；启动守卫在 `environment=prod` 时拒绝 `dex` 模式。
 
+开发环境身份键（Dex）：
+
+- Dex 2.41.1 的 `sub` 是 opaque 编码（实测 `dev-admin` 为 `CglkZXYtYWRtaW4SBWxvY2Fs`），不等于 `staticPasswords.userID`，**不能**直接作为 `iam.app_user.subject`。
+- 前端请求 scope 必须包含 `federated:id`，即 `openid profile email offline_access federated:id`；Dex 会把连接器身份写入 `id_token.federated_claims`（`connector_id=local`、`user_id=<staticPasswords.userID>`）。
+- 开发 `dex` 适配器使用 `federated_claims.user_id` 作为系统映射键，与 `iam.app_user.subject` 的 `dev-*` 值对齐；不使用 opaque `sub`，也不按邮箱首次绑定。
+- 生产 `oidc` 模式仍使用标准 `sub` 作为身份键；`federated:id` 与 `federated_claims` 仅用于 Dex 开发适配，不得带入生产。
+- Dex discovery 的 `scopes_supported` 不广告 `federated:id`，但该 scope 在 Dex 2.41.1 中可用；以实测 `id_token` 是否含 `federated_claims` 为验收依据。
+
 ### 6.2 端点
 
 | 方法 | 路径 | 说明 | 幂等 | 并发 |
@@ -402,7 +410,7 @@ OR (scope_type = 'ALL_AUDIT' AND org_id IS NULL AND dept_id IS NULL)
 | HTTP | code | 场景 | 是否写安全审计 |
 | --- | --- | --- | --- |
 | 401 | `UNAUTHENTICATED` | 缺少 `Authorization` 或不是 Bearer | 否；结构化安全日志 |
-| 401 | `TOKEN_INVALID` | 令牌格式错误、签名失败、issuer/audience 不匹配、算法不允许 | 否；结构化安全日志 |
+| 401 | `TOKEN_INVALID` | 令牌格式错误、签名失败、issuer/audience 不匹配、算法不允许；`dex` 模式 `federated_claims` 缺失或 `connector_id/user_id` 无效 | 否；结构化安全日志 |
 | 401 | `TOKEN_EXPIRED` | `exp` 已过期或 `nbf` 晚于当前时间（含允许时钟偏移） | 否；结构化安全日志 |
 | 403 | `USER_DISABLED` | 令牌有效，但 `app_user.status=DISABLED` | 是 |
 | 403 | `USER_NOT_PROVISIONED` | 令牌有效，但系统无对应 `app_user` | 是（aggregate 使用 nil UUID，`details.subject` 仅记录不可逆摘要或不记录） |
@@ -505,12 +513,24 @@ class AuthProvider(Protocol):
 - 使用 JWKS 缓存：默认 TTL 300 秒，未知 `kid` 时刷新一次并限流；HTTP 超时 5 秒。
 - JWKS 不可达返回 503 `AUTH_PROVIDER_UNAVAILABLE`，不得降级为“跳过校验”。
 
-身份映射要求：
+身份映射要求（通用）：
 
-- `sub` 必填，并作为 `iam.app_user.subject` 的唯一身份键；邮箱变化不改变身份。
 - `email` 缺失时不得创建 `app_user`，返回 403 `USER_NOT_PROVISIONED` 并记录原因。
 - `display_name` 缺失时回退为邮箱 `@` 前部分，仅用于展示。
 - `app_user.email` 仍受唯一约束；同一邮箱映射到不同 `subject` 时按冲突处理并告警。
+
+生产 `oidc` 适配器：
+
+- `sub` 必填，并作为 `iam.app_user.subject` 的唯一身份键；邮箱变化不改变身份。
+- 不使用 `federated_claims`；生产 IdP 不应依赖 Dex 专有 claim。
+
+开发 `dex` 适配器：
+
+- 必须校验 `federated_claims.connector_id == "local"` 且 `federated_claims.user_id` 为非空字符串。
+- 使用 `federated_claims.user_id` 作为 `iam.app_user.subject` 的映射键，例如 `dev-admin` 映射到 `iam.app_user.subject='dev-admin'`。
+- **不得**使用 `id_token.sub` 作为系统身份键，也不得用邮箱做首次绑定；`sub` 仅保留在适配器内部，不进入 `Principal`。
+- `federated_claims` 缺失、`connector_id` 缺失或不等于 `local`、`user_id` 缺失/为空/类型错误时，返回 401 `TOKEN_INVALID`（结构化安全日志 `reason=FEDERATED_CLAIMS_INVALID`），不得回退到 `sub`、邮箱或其他 claim。
+- 该规则仅适用于 `dex` provider；`local` 测试 provider 和 `oidc` 生产 provider 不使用 `federated_claims`。
 
 生产 OIDC 切换步骤（不假设公司参数）：
 
@@ -602,6 +622,7 @@ class ScopePredicate(Protocol):
 以下场景写结构化 JSON 日志，不写 `audit_event`，因为 actor 未经认证或不可信：
 
 - 缺少令牌、格式错误、签名失败、issuer/audience 不匹配、算法不允许、过期或未生效。
+- `dex` 模式 `federated_claims` 缺失、`connector_id != "local"` 或 `user_id` 为空/类型错误（`reason=FEDERATED_CLAIMS_INVALID`）。
 - JWKS/IdP 不可达。
 - Dex 自身的用户名/密码登录失败。后端看不到 Dex 凭证校验过程，只能依赖 Dex 日志；本 Spec 不虚构后端审计。
 - 审计写入失败。
@@ -739,7 +760,7 @@ frontend/src/
 | `VITE_OIDC_AUTHORITY` | `http://localhost:5556/dex` | Dex issuer / OIDC authority |
 | `VITE_OIDC_CLIENT_ID` | `caigou-web` | public client ID |
 | `VITE_OIDC_REDIRECT_URI` | `http://localhost:5173/auth/callback` | 必须与 Dex 注册完全一致 |
-| `VITE_OIDC_SCOPE` | `openid profile email offline_access` | 需要刷新令牌时保留 `offline_access` |
+| `VITE_OIDC_SCOPE` | `openid profile email offline_access federated:id` | 需要刷新令牌时保留 `offline_access`；`federated:id` 让 Dex `id_token` 返回 `federated_claims`，开发适配器据此映射 `dev-*` 身份 |
 | `VITE_OIDC_TOKEN_KIND` | `id_token` | 开发发送 `id_token`；生产按 IdP 约定改为 access token |
 | `VITE_OIDC_POST_LOGOUT_REDIRECT_URI` | 空 | 生产支持 RP-initiated logout 时配置 |
 
@@ -796,7 +817,7 @@ services:
     image: dexidp/dex:v2.41.1
     pull_policy: missing
     container_name: caigou-dex
-    command: ["serve", "/etc/dex/config.yaml"]
+    command: ["dex", "serve", "/etc/dex/config.yaml"]
     volumes:
       - ./infra/dex/config.yaml:/etc/dex/config.yaml:ro
       - dex-data:/var/dex
@@ -811,6 +832,8 @@ volumes:
 实现要求：
 
 - 镜像版本写入 Compose 并固定；升级需单独变更记录。
+- `dexidp/dex:v2.41.1` 镜像的 entrypoint 为 `/usr/local/bin/docker-entrypoint`，默认 Cmd 为 `["dex", "serve", "/etc/dex/config.docker.yaml"]`。Compose 覆盖 `command` 时必须保留可执行文件名 `dex`；本机与镜像实测 `["dex", "serve", "/etc/dex/config.yaml"]` 可正常启动，写成 `["serve", ...]` 会因找不到 `serve` 可执行文件反复退出。
+- 开发前端 scope 固定包含 `federated:id`（见 §9.4）；Dex password DB 的 `connector_id` 为 `local`，`id_token` 返回 `federated_claims.user_id`。Dex 侧无需额外配置。discovery 的 `scopes_supported` 不列出 `federated:id` 属正常，以实际 `id_token` claims 为准。
 - 开发密码不写入仓库明文；README 提供生成 bcrypt hash 的命令，例如：
   ```bash
   docker run --rm httpd:2.4-alpine htpasswd -bnBC 10 "" password | tr -d ':\n'
@@ -828,15 +851,23 @@ volumes:
 ```text
 Given 本地 Compose 已启动 postgres 和 dex，迁移到 20261212_0002，bootstrap_iam 和 seed_dev 已执行
 And 前端 VITE_OIDC_AUTHORITY 指向 http://localhost:5556/dex
+And 前端 VITE_OIDC_SCOPE 包含 federated:id
 When 打开 /login，点击登录，使用 admin@example.com / password 完成 Authorization Code + PKCE
 Then 浏览器跳回 /auth/callback，进入受保护应用
 And GET /api/v1/me 返回 200
-And user.subject 为 dev-admin
+And user.subject 为 dev-admin（由 dex 适配器从 federated_claims.user_id 映射，不是 opaque sub）
 And roles 包含 ADMIN
 And organizations 包含 ORG-HQ
 And allowedActions 包含 iam_user:read、iam_user:manage、iam_role:read、iam_role:manage
 And 浏览器 localStorage 中没有令牌、用户信息或 OIDC state
 ```
+
+开发门禁：
+
+- `dex` 适配器只有在 `federated_claims.connector_id == "local"` 且 `federated_claims.user_id` 非空时才映射身份。
+- scope 缺少 `federated:id` 导致 `federated_claims` 缺失时，`GET /me` 返回 401 `TOKEN_INVALID`，禁止回退到 opaque `sub` 或邮箱绑定。
+- `federated_claims.user_id` 必须与 `seed_dev` 的 `app_user.subject` 完全一致；不一致按无用户处理，返回 403 `USER_NOT_PROVISIONED`。
+- `local` 与 `oidc` provider 不使用该开发映射；生产 `oidc` 仍使用标准 `sub`。
 
 ### AC-02 缺失、过期和错误 audience 令牌
 
@@ -979,6 +1010,7 @@ And 任一步失败阻断合并
   - 权限编码格式、重复注册、未注册授权被拒绝。
   - `Principal` 构建：只把 `ORG/DEPT` 授权加入 `org_ids/dept_ids`；`SELF` 归属不扩权。
   - 令牌校验：合法 RS256、错误签名、过期、`nbf` 未生效、错误 issuer、错误 audience、算法 `none`/HS256 被拒绝。
+  - `dex` 身份映射：`federated_claims.user_id` 作为 `subject`；`federated_claims` 缺失、`connector_id != "local"`、`user_id` 为空/类型错误均返回 `TOKEN_INVALID`，不得回退到 `sub` 或邮箱。
   - JWKS 未知 `kid` 刷新一次；JWKS 不可达返回 503 且不降级。
   - 启动守卫：prod + `dex`/`local` 失败；prod 默认密钥失败。
   - 范围谓词：SELF/DEPT/ORG/ALL_AUDIT 并集；空范围；`CATEGORY/ASSIGNED` 未注册时启动/引导失败。
@@ -1016,7 +1048,7 @@ And 任一步失败阻断合并
   - 应用回滚到上一版镜像或静态产物。
   - 非生产可 `alembic downgrade 20261212_0001`；生产使用前向修复，不依赖破坏性回退。
   - 回滚应用后，0002 表仍可保留；旧版本不读取这些表，兼容。
-- 历史数据：当前无生产数据。未来 `app_user.subject` 必须与 IdP `sub` 稳定对应；不按邮箱作为唯一身份键。
+- 历史数据：当前无生产数据。未来 `app_user.subject` 必须与生产 IdP `sub` 稳定对应；不按邮箱作为唯一身份键。开发 Dex 通过 `federated_claims.user_id` 映射到 `dev-*`，该映射不进入生产。
 - 生产切换：
   - 关闭 Dex 服务和开发种子。
   - 配置 `oidc`、issuer、audience、JWKS/discovery。
@@ -1103,7 +1135,7 @@ API 测试可覆盖以上场景，手工命令只用于最终证据留档；不�
 | --- | --- | --- |
 | 开发 IdP | Dex，`dexidp/dex` 固定镜像版本，sqlite3 存储，public SPA client | 轻量、支持 OIDC Discovery、Authorization Code、PKCE 和静态用户；不依赖公司 SSO 可用性；生产可整体替换。 |
 | 后端 JWT/JWKS | PyJWT + `PyJWKClient` + httpx（JWKS 获取） | 依赖少、校验语义显式、支持 JWKS 缓存和未知 `kid` 刷新；避免引入完整 OIDC 客户端框架。具体版本以 `uv.lock` 为准。 |
-| 后端令牌模式 | 开发 Dex 校验 `id_token`；生产默认校验 JWT access token | Dex access token 为 opaque，无法直接按 JWT 校验；`id_token` 仅作开发适配，生产要求 API audience。 |
+| 后端令牌模式 | 开发 Dex 校验 `id_token` 并用 `federated_claims.user_id` 映射身份；生产默认校验 JWT access token 并使用 `sub` | Dex access token 为 opaque，`sub` 也是 opaque；`id_token` + `federated:id` 仅作开发适配，生产要求 API audience 和稳定 `sub`。 |
 | 前端 OIDC | `oidc-client-ts` + `react-oidc-context` | 成熟实现 Authorization Code + PKCE、state、nonce、令牌校验和刷新；避免手写 PKCE/状态机；可配置 sessionStorage 并禁用隐藏 iframe。具体版本以 `pnpm-lock.yaml` 为准。 |
 | 前端会话存储 | 令牌和用户信息放 `sessionStorage`；禁止 `localStorage` | 满足任务约束；跨 redirect 的 state/PKCE verifier 需要持久到回调；关闭标签页即清理。 |
 | 前端刷新策略 | 有 refresh token 时静默刷新；失败或无 refresh token 时重新登录 | 避免隐藏 iframe 和轮询；行为可预测。 |

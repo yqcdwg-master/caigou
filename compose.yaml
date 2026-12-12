@@ -21,5 +21,18 @@ services:
       start_period: 10s
     restart: unless-stopped
 
+  dex:
+    image: dexidp/dex:v2.41.1
+    pull_policy: missing
+    container_name: caigou-dex
+    command: ["dex", "serve", "/etc/dex/config.yaml"]
+    volumes:
+      - ./infra/dex/config.yaml:/etc/dex/config.yaml:ro
+      - dex-data:/var/dex
+    ports:
+      - "${CAIGOU_DEX_PORT:-5556}:5556"
+    restart: unless-stopped
+
 volumes:
   postgres-data:
+  dex-data:

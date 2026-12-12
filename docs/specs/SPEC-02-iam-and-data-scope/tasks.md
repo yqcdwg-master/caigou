@@ -6,13 +6,13 @@
 - 每个任务必须有修改范围和验证方式。
 - 任务完成后勾选并记录证据。
 - 发现范围外问题，新增任务或新开 Spec，不直接夹带。
-- 本 Spec 只做规格设计；以下任务全部为 `TODO`，不得在规格阶段标记完成。
+- 规格阶段所有任务为 `TODO`；实现开始后按实际完成情况更新状态，标记 `DONE` 必须附执行记录证据。
 
 | ID | 任务 | 修改范围 | 验证方式 | 人日 | 状态 |
 | --- | --- | --- | --- | --- | --- |
-| T02-01 | Dex Compose、开发用户与 OIDC 配置 | 根 `compose.yaml`、`infra/dex/config.yaml`、根/后端/前端 `.env.example`、`README` | `docker compose config`；`docker compose up -d dex`；访问 `http://localhost:5556/dex/.well-known/openid-configuration`；用开发用户手工完成登录 | 1.0 | TODO |
+| T02-01 | Dex Compose、开发用户与 OIDC 配置 | 根 `compose.yaml`、`infra/dex/config.yaml`、根/后端/前端 `.env.example`、`README` | `docker compose config`；`docker compose up -d dex`；访问 `http://localhost:5556/dex/.well-known/openid-configuration`；用开发用户手工完成登录；确认前端 scope 含 `federated:id` 且 `id_token.federated_claims.user_id` 为 `dev-*` | 1.0 | DONE |
 | T02-02 | IAM 迁移、角色/权限基线、开发种子 | `backend/migrations/versions/20261212_0002_iam.py`、`backend/src/caigou/platform/iam/models.py`、`permissions.py`、`backend/src/caigou/cli/bootstrap_iam.py`、`seed_dev.py`、`backend/tests/integration/`、`backend/tests/unit/test_permissions.py`、`backend/tests/integration/test_migrations.py` | `alembic upgrade head → downgrade base → upgrade head`；`bootstrap_iam`、`seed_dev` 各执行两次无重复；`pytest tests/integration tests/unit/test_permissions.py`；`ruff check .`、`mypy src` | 1.5 | TODO |
-| T02-03 | 后端 OIDC 校验、Principal、`/me`、认证依赖 | `backend/pyproject.toml`、`backend/uv.lock`、`backend/src/caigou/core/config.py`、`platform/iam/principal.py`、`auth.py`、`providers/*.py`、`repository.py`、`service.py`、`api/me.py`、`api/router.py`、`backend/tests/unit/test_auth_providers.py`、`backend/tests/api/` | 单元测试覆盖 RS256 合法/签名错误/过期/`nbf`/错误 issuer/错误 audience/非法算法；API 测试 `/me` 200 与 401 三类、`USER_DISABLED`、`USER_NOT_PROVISIONED`；`ruff check .`、`mypy src`、`pytest` | 2.0 | TODO |
+| T02-03 | 后端 OIDC 校验、Principal、`/me`、认证依赖 | `backend/pyproject.toml`、`backend/uv.lock`、`backend/src/caigou/core/config.py`、`platform/iam/principal.py`、`auth.py`、`providers/*.py`、`repository.py`、`service.py`、`api/me.py`、`api/router.py`、`backend/tests/unit/test_auth_providers.py`、`backend/tests/api/` | 单元测试覆盖 RS256 合法/签名错误/过期/`nbf`/错误 issuer/错误 audience/非法算法；`dex` provider 用 `federated_claims.user_id` 映射且校验 `connector_id=="local"`，缺失/不匹配返回 `TOKEN_INVALID`；API 测试 `/me` 200 与 401 三类、`USER_DISABLED`、`USER_NOT_PROVISIONED`；`ruff check .`、`mypy src`、`pytest` | 2.0 | TODO |
 | T02-04 | 数据范围策略与 IAM 用户查询负例 | `platform/iam/scope.py`、`repository.py`、`service.py`、`api/iam_users.py`、`api/router.py`、`backend/tests/unit/test_scope_policy.py`、`backend/tests/api/test_iam_users.py` | SELF/DEPT/ORG/ALL_AUDIT 列表断言；`orgId`/`deptId` 返回 403 `DATA_SCOPE_DENIED`；详情越权与不存在均 404；分页、`status`、`q`、排序白名单；SQL 过滤断言；`mypy src` | 1.5 | TODO |
 | T02-05 | 安全审计、禁用用户与令牌异常 | `platform/iam/security_audit.py`、`service.py`、认证依赖、`audit` 写入测试、`backend/tests/api/`、`backend/tests/unit/test_auth_providers.py` | 断言 `AUTHZ_ACTION_DENIED`、`AUTHZ_SCOPE_DENIED`、`AUTH_USER_DISABLED` 审计行；JWKS 不可达 503 `AUTH_PROVIDER_UNAVAILABLE`；日志不含令牌/密码/完整 claims；停用用户立即拒绝 | 0.5 | TODO |
 | T02-06 | 前端 OIDC PKCE 登录、callback 与会话 | `frontend/package.json`、`frontend/pnpm-lock.yaml`、`src/app/auth/AuthProvider.tsx`、`authConfig.ts`、`src/app/pages/LoginPage.tsx`、`AuthCallbackPage.tsx`、`src/shared/auth/tokenProvider.ts`、`session.ts`、`src/shared/api/client.ts`、`frontend/.env.example`、`src/test/mocks/oidc.ts` | `pnpm lint`、`pnpm typecheck`、`pnpm test`；mock OIDC 完成登录/回调测试；手工登录后检查 sessionStorage 有会话、localStorage 为空；401 后会话清理 | 1.5 | TODO |
@@ -24,3 +24,5 @@
 | 日期 | 任务 | 结果 | 证据 | 备注 |
 | --- | --- | --- | --- | --- |
 | 2026-12-12 | 规格设计 | 已完成 | 本 `spec.md`、`tasks.md` | 仅规格，不实现代码；所有任务 TODO |
+| 2026-12-12 | T02-01 Dex 基础设施 | 已完成 | `infra/dex/config.yaml`、根 `compose.yaml`、`.env.example`、README；discovery 可访问；Dex 2.41.1 `id_token` 实测含 `federated_claims` | 修正 `sub` 为 opaque 的错误假设，开发身份改用 `federated:id` 的 `federated_claims.user_id` 映射 |
+| 2026-12-12 | T02-01 返工（subject 映射） | 已完成 | 本 `spec.md` §6.1/§7.2/§9.4/§9.5/AC-01、`frontend/.env.example`、README、任务包 | 开发 scope 增加 `federated:id`；Compose 命令修正为 `["dex","serve","/etc/dex/config.yaml"]` |
