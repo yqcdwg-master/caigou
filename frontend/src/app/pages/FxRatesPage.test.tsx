@@ -56,7 +56,9 @@ async function selectOption(
   optionTitle: string,
 ): Promise<void> {
   const combobox = screen.getByRole('combobox', { name: fieldName });
-  await user.click(combobox);
+  // antd Select 在 selector 容器的 mousedown 上展开下拉。userEvent 的指针事件序列
+  // 在 CI 的 jsdom 下偶发不触发展开，这里直接发送 mousedown，稳定复现用户操作。
+  fireEvent.mouseDown(combobox);
   await waitFor(() => {
     expect(combobox).toHaveAttribute('aria-expanded', 'true');
   });

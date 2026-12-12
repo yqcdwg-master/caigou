@@ -3,11 +3,11 @@
 | 项目 | 内容 |
 | --- | --- |
 | 任务号 | `SPEC-03-01` |
-| Revision | 8 |
+| Revision | 9 |
 | Spec | `SPEC-03-base-data-and-suppliers` |
-| 阶段 | 发布准备（release） |
+| 阶段 | 发布准备（release，前端测试稳定性返工后复测） |
 | 角色 | QA（受开发经理管理） |
-| 日期 | 2026-12-12 |
+| 日期 | 2026-12-13 |
 | 发布模式 | **dry-run**（本轮固定，不触发真实生产部署） |
 | 关联测试报告 | `docs/delivery/SPEC-03-01/test-report.md` |
 
@@ -17,19 +17,19 @@
 
 | # | 检查项 | 通过标准 | 当前状态 |
 | --- | --- | --- | --- |
-| 1 | 任务状态 | `manifest.toml` 为 `IN_QA`，进入发布审批后应为 `RELEASE_APPROVED` | `IN_QA`（待审批） |
+| 1 | 任务状态 | `manifest.toml` 为 `IN_QA`，进入发布审批后应为 `RELEASE_APPROVED` | 前端 CI 失败后 `release` 审批已按制度失效，本次复测完成后需重新审批（状态由经理维护） |
 | 2 | 代码审查 | `code-review.md` 结论 `PASS`，无未解决 `BLOCKER`/`MAJOR` | PASS（revision 7） |
-| 3 | 测试报告 | `test-report.md` 结论为通过，AC-01～AC-09 均有证据 | 通过 |
+| 3 | 测试报告 | `test-report.md` 结论为通过，AC-01～AC-09 均有证据 | 通过（revision 9 复测见测试报告 §7） |
 | 4 | 后端门禁 | Ruff、严格 mypy、全量 pytest（真实 PostgreSQL）通过 | Ruff 通过；mypy 46 文件通过；216 用例通过 |
-| 5 | 前端门禁 | `pnpm lint`/`typecheck`/`test`/`build` 通过 | 全部通过（26 文件/156 用例） |
+| 5 | 前端门禁 | `pnpm lint`/`typecheck`/`test`/`build` 通过 | revision 9：四项全部通过；26 文件/156 用例；`FxRatesPage` 单文件连续 5 次全绿 |
 | 6 | 迁移 | 新增 revision `20261212_0003`，`down_revision=20261212_0002`，未修改已应用迁移 `0001/0002` | 符合 |
 | 7 | 迁移往返 | 空库/测试库 `upgrade head` → `downgrade 20261212_0002` → `upgrade head` 可执行 | dry-run 通过 |
 | 8 | 权限引导 | `bootstrap_iam` 合并 SPEC-03 六项权限与角色授权，角色权限数 13→19，幂等 | dry-run：`role_permissions=19 created=19`，重跑 created=0 |
 | 9 | 种子安全 | `seed_base_data` 幂等，且 `prod`/`production` 拒绝执行 | dry-run：二次 created=0；production 返回码 2 并拒绝 |
-| 10 | 变更路径 | PR 仅含允许路径，不含密钥、生产配置、`.env`、`.agent-bridge/`、无关改动 | 待经理在合并前确认 |
-| 11 | 审批绑定 | `approvals.toml` 的 `commit_sha` 等于 manifest `head_sha`（代码提交 `H1`），且允许 PR head 为 `H1` 或紧邻的纯元数据提交 `H2` | 待经理执行 `run-release-check` |
-| 12 | 必需检查 | `backend`、`frontend`、`agent-bridge`、`delivery-gate` 全部通过 | 待 CI |
-| 13 | 工作区干净 | 无生产代码/测试未提交改动；`manifest.toml` 元数据变更来源经经理确认 | 仅 `manifest.toml` 元数据变更（非 QA 写入） |
+| 10 | 变更路径 | PR 仅含允许路径，不含密钥、生产配置、`.env`、`.agent-bridge/`、无关改动 | 本次修复仅改 `frontend/src/app/pages/FxRatesPage.test.tsx`；合并前仍需经理确认 |
+| 11 | 审批绑定 | `approvals.toml` 的 `commit_sha` 等于 manifest `head_sha`（代码提交 `H1`），且允许 PR head 为 `H1` 或紧邻的纯元数据提交 `H2` | 待经理重新执行 `run-release-check` |
+| 12 | 必需检查 | `backend`、`frontend`、`agent-bridge`、`delivery-gate` 全部通过 | 待重新推送后的 CI |
+| 13 | 工作区干净 | 无生产代码/测试未提交改动；`manifest.toml` 元数据变更来源经经理确认 | 存在本次测试修复改动 `FxRatesPage.test.tsx`（待经理安排提交）；`manifest.toml` 元数据变更非 QA 写入 |
 | 14 | 发布模式 | `release_mode = "dry-run"` | 符合 |
 
 ## 2. Dry-run 步骤
@@ -138,3 +138,15 @@
   3. 确认工作区 `manifest.toml` 元数据变更来源正确、审批哈希与提交绑定一致。
   4. 发布仅执行 `dry-run`；真实生产部署、生产库迁移与真实回滚需用户另行明确授权，并建立独立发布任务。
 - 若上述任一条件不满足，或合并前出现新的 `BLOCKER`/`MAJOR`，建议 no-go，退回相应角色返工，测试与发布审批随之失效。
+
+### 5.1 Revision 9 前端测试稳定性修复说明
+
+- **背景**：PR #6 在 push `6b52a6c`（仅发布审批元数据）后，`frontend` CI 连续两次在 `FxRatesPage.test.tsx` 的 `非法汇率（指数记法）被客户端拦截` 与 `登记请求的 rate 为字符串且不包含 attachmentId` 两个用例失败，断言 `aria-expanded` 期望 `true`、实际 `false`。
+- **根因**：`selectOption` 用 `userEvent.click` 打开 antd 6 `Select`；antd 在 selector 容器的 `mousedown` 上展开，CI 的 jsdom 下 `userEvent` 指针事件序列偶发未可靠驱动该路径，1 秒 `waitFor` 超时后下拉未展开。属测试交互时序不稳定，非产品断言失效。
+- **修复**：仅改测试辅助函数，打开下拉改用 `fireEvent.mouseDown(combobox)`，保留 `waitFor` 展开/关闭等待与选项点击；无固定 `sleep`、未放大超时、业务断言不变；未改生产代码。
+- **复测**：`FxRatesPage.test.tsx` 单文件连续 5 次全部通过（每次 4/4）；前端全量 `lint`/`typecheck`/`test`/`build` 全部通过（26 文件/156 用例，测试 22.53s）。详见 `test-report.md` §7。
+- **残余风险**：修复针对 antd 下拉的测试交互层；后续若升级 antd 或改用 `userEvent` 指针事件，需重新确认展开方式。该修复依赖真实 DOM 事件冒泡，已在 jsdom 稳定复跑验证，但真实浏览器行为不在本轮自动化覆盖内。此变更使既有 `release` 审批失效，发布前必须重新审批并重新通过 CI。
+
+### 5.2 发布模式声明
+
+本轮 `release_mode` 仍为 **`dry-run`**。上述修复、复测与建议均未触发任何真实生产部署、生产库迁移或真实回滚；生产操作需用户另行明确授权。

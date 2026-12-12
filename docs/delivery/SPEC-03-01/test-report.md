@@ -3,11 +3,11 @@
 | 项目 | 内容 |
 | --- | --- |
 | 任务号 | `SPEC-03-01` |
-| Revision | 8 |
+| Revision | 9 |
 | Spec | `SPEC-03-base-data-and-suppliers` |
-| 阶段 | QA 测试与发布准备 |
+| 阶段 | QA 测试与发布准备（前端测试稳定性返工后复测） |
 | 角色 | QA（受开发经理管理） |
-| 日期 | 2026-12-12 |
+| 日期 | 2026-12-13 |
 | 依据需求 | `docs/delivery/SPEC-03-01/requirements.md`（SHA-256 `3bac93e3…f9120f`，以任务契约为准） |
 | 依据设计 | `docs/delivery/SPEC-03-01/design.md`（SHA-256 `df0051ae…a9f947`，以任务契约为准） |
 | 代码审查 | `docs/delivery/SPEC-03-01/code-review.md`（revision 7，结论 `PASS`） |
@@ -25,6 +25,13 @@
   - `git diff --stat a0c3f4a HEAD` 仅显示 `docs/tasks/SPEC-03-01-base-data-suppliers.md`（任务契约）变化，**没有任何 `backend/`、`frontend/`、迁移或配置代码变化**，因此 `9a9595c` 上的被测代码与 `a0c3f4a` 完全一致。
 - 关键实现提交：后端 `c733237`、前端 `e04e724`、并发修复 `71b7fa5`、TL 复审通过 `a0c3f4a`。
 - 工作区状态：仅 `docs/delivery/SPEC-03-01/manifest.toml` 存在任务编排元数据变更（QA 未编辑该文件），无生产代码或测试代码的未提交改动。
+
+**Revision 9 追加（前端测试稳定性返工复测，2026-12-13）**
+
+- 被判测的 head 提交：`3317755 chore(spec-03): prepare frontend test stabilization`。
+- 本次被测代码与 revision 8 的判测代码一致：`git diff --stat 9a9595c HEAD` 仅涉及 `docs/delivery/SPEC-03-01/{approvals,manifest,release,test-report}` 与任务契约 `docs/tasks/SPEC-03-01-base-data-suppliers.md`，**`backend/`、`frontend/`、迁移或生产代码无变化**。
+- 本次唯一代码类改动为 `frontend/src/app/pages/FxRatesPage.test.tsx` 的 `selectOption` 辅助函数（未提交，工作区可见）；未改动 `FxRatesPage.tsx` 或任何生产代码。
+- `git status --short` 显示：`M docs/delivery/SPEC-03-01/manifest.toml`（编排元数据，非 QA 编辑）与 `M frontend/src/app/pages/FxRatesPage.test.tsx`（本次测试修复）；`git diff --stat` 为 2 文件、+6/-4。
 
 ### 1.2 运行环境
 
@@ -123,6 +130,8 @@
 | `pnpm test`（`vitest run`） | 通过：**26 个测试文件、156 个测试全部通过**，耗时约 23.8s |
 | `pnpm build`（`tsc -b && vite build`） | 通过，退出码 0；`dist/assets/index-*.js` 约 1481.56 kB（gzip 472.94 kB），仅保留 Vite 单 chunk >500 kB 的体积提示 |
 
+> 上表为 revision 8 的历史门禁结果。Revision 9 在修复 `FxRatesPage.test.tsx` 后重新执行了全部四项前端门禁，结果见 §7，仍为 26 个测试文件/156 个测试全绿。
+
 关键前端用例（节选）：供应商状态文字非仅颜色、仅有 `supplier:read` 时隐藏导入按钮、导入成功计数、422 逐行错误与“整批未写入”提示、汇率以字符串原样展示且无附件控件、非法汇率（指数记法）客户端拦截、登记请求 `rate` 为字符串且不含 `attachmentId`、基础数据默认 `ACTIVE`/切换 `ALL`、编辑携带 `If-Match`、409 版本冲突重新拉取详情刷新表单、`RequireAction` 路由守卫、动作菜单按 `allowedActions` 过滤、组织参数不外发。
 
 ### 4.4 回归范围
@@ -172,3 +181,65 @@
   - 建议经理在取得用户 `批准上线` 后，按 `release.md` 执行 `dry-run` 与合并流程。
   - 合并/上线前建议补充一次本地真实前后端联调（导入、403、409、422），并确认工作区 `manifest.toml` 元数据来源与审批绑定一致。
   - 生产真实部署、生产库迁移与真实回滚不在本轮授权范围，需另行明确授权。
+
+**Revision 9 补充结论**：PR #6 的 `frontend` CI 在 push `6b52a6c` 后两次因 `FxRatesPage` 下拉测试的 `aria-expanded` 时序失败。本次仅修复该测试交互（见 §7），复测后端未变、前端 26 文件/156 用例连续稳定通过。**测试结论仍为通过（PASS）**；前端测试稳定性问题已消除，未发现新的功能缺陷。`release` 审批此前已按制度失效，需在本次测试产物更新后重新审批。
+
+## 7. Revision 9：前端测试稳定性修复与复测
+
+### 7.1 CI 失败现象
+
+- 触发提交：PR #6 在 push `6b52a6c chore(spec-03): record release approval`（仅发布审批元数据）后，`frontend` CI 连续两次失败。
+- 失败文件：`frontend/src/app/pages/FxRatesPage.test.tsx`。
+- 失败用例：
+  - `非法汇率（指数记法）被客户端拦截，不发送请求`
+  - `登记请求的 rate 为字符串且不包含 attachmentId`
+- 失败断言：`expect(combobox).toHaveAttribute('aria-expanded', 'true')`；实际 `aria-expanded="false"`，等待后 antd Select 仍未展开。
+- 该文件此前在本地和首次 CI 均通过，说明是测试交互时序不稳定，而非产品断言失效。
+
+### 7.2 根因
+
+`selectOption` 原先使用 `await user.click(combobox)` 打开 antd 6 `Select`。antd/rc-select 在 selector 容器的 `mousedown` 事件上展开下拉，而 `userEvent.click` 生成的指针事件序列在 CI 的 jsdom 环境中偶发未能可靠驱动该 `mousedown` 展开路径；1 秒的 `waitFor` 超时后 `aria-expanded` 仍为 `false`，导致两个用例随机失败。本地/首次 CI 通过属于时序侥幸，并非稳定行为。
+
+### 7.3 修复方式
+
+仅修改 `frontend/src/app/pages/FxRatesPage.test.tsx` 的 `selectOption` 辅助函数：
+
+- 打开下拉：改用 `fireEvent.mouseDown(combobox)`，事件冒泡到 `.ant-select-selector`，稳定触发 antd 的展开逻辑，替代不稳定的 `user.click`。
+- 保留 `waitFor` 等待 `aria-expanded` 变为 `true`（默认 1000ms 超时，未放大）。
+- 选项选择与关闭等待保持不变：`findAllByTitle` 定位选项、`user.click` 选中，`waitFor` 等待 `aria-expanded` 变回 `false`。
+- 未使用固定 `sleep`，未增加用例超时；两个业务断言（非法指数记法被拦截、`rate` 为字符串且请求不含 `attachmentId`）**完全未改动**。
+
+### 7.4 稳定性复跑（实际执行）
+
+环境等价命令：本机 `pnpm` corepack shim 指向缺失的 `…/pnpm/12.29.0/bin/pnpm.cjs`（`MODULE_NOT_FOUND`），且工作区 `cd` 会触发本机 zsh 的 `GVM_ROOT` 钩子错误。本次以 Node 直接执行已缓存的同一版本 `…/corepack/v1/pnpm/10.28.2/bin/pnpm.cjs`，并用 `--dir <worktree>/frontend` 代替 `cd`，执行 `package.json` 中**同一脚本**；单文件复跑直接调用 `node_modules/vitest/vitest.mjs run`。未修改脚本、依赖或 lockfile。
+
+| 项目 | 命令（等价） | 结果 |
+| --- | --- | --- |
+| 单文件第 1 次 | `vitest run src/app/pages/FxRatesPage.test.tsx` | 4/4 通过，18.33s |
+| 连续复跑 1 | 同上 | 4/4 通过，17.58s |
+| 连续复跑 2 | 同上 | 4/4 通过，17.66s |
+| 连续复跑 3 | 同上 | 4/4 通过，17.45s |
+| 连续复跑 4 | 同上 | 4/4 通过，17.86s |
+| 连续复跑 5 | 同上 | 4/4 通过，17.78s |
+
+**单文件连续 5 次全部通过（每次 4/4）**，未再出现 `aria-expanded` 失败。
+
+### 7.5 全量前端门禁（实际执行）
+
+| 脚本 | 结果 |
+| --- | --- |
+| `pnpm lint`（`eslint .`） | 通过，退出码 0，无错误输出 |
+| `pnpm typecheck`（`tsc -b`） | 通过，退出码 0 |
+| `pnpm test`（`vitest run`） | **26 个测试文件、156 个测试全部通过**，耗时 22.53s |
+| `pnpm build`（`tsc -b && vite build`） | 通过；`dist/assets/index-V1h0tA31.js` 1481.56 kB（gzip 472.94 kB），仅保留 Vite 单 chunk >500 kB 提示 |
+
+### 7.6 警告与噪声（不影响结论）
+
+- 前端测试仍有 jsdom 在 antd 弹层测量滚动条时的 `Not implemented: window.getComputedStyle(elt, pseudoElt)` stderr 噪声，用例全部通过，属既有测试环境噪声。
+- 前端构建仍有单 chunk >500 kB 的体积提示，不阻塞门禁。
+
+### 7.7 变更范围
+
+- 修改文件：`frontend/src/app/pages/FxRatesPage.test.tsx`（`selectOption` 打开下拉方式）。
+- 生产代码、`FxRatesPage.tsx`、API client、权限、迁移、需求、设计、实现报告、代码审查、任务契约、Spec、workflow、bridge 与交付元数据**均无改动**。
+- `git diff --stat`：2 文件、+6/-4；其中 `docs/delivery/SPEC-03-01/manifest.toml` 为编排元数据（非本次 QA 写入），唯一测试代码改动为上述文件。
