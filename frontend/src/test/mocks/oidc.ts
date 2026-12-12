@@ -29,9 +29,13 @@ export function createMockSession(
   return {
     isAuthenticated: false,
     isLoading: false,
+    isPrincipalLoading: false,
     user: null,
+    principal: null,
+    allowedActions: [],
     login: vi.fn(async () => undefined),
     completeLogin: vi.fn(async (): Promise<LoginResult> => ({ returnTo: '/' })),
+    logout: vi.fn(async () => undefined),
     ...overrides,
   };
 }
