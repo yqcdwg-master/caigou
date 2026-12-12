@@ -1,14 +1,14 @@
-# 任务契约：SPEC-03-01 汇率页前端测试稳定性修复
+# 任务契约：SPEC-03-01 测试证据提交状态校正
 
-你是受开发经理管理的 QA Claude Code 员工。本次只修复 `FxRatesPage` 测试中 antd 下拉交互的 CI 时序不稳定，并更新测试/发布证据；不修改生产代码、迁移或需求设计。
+你是受开发经理管理的 QA Claude Code 员工。测试稳定性修复已由经理发布为 `a91e483`；本次只校正 `test-report.md` 和 `release.md` 中“未提交/待提交”的过期表述，并补充新 commit 证据；不修改测试或生产代码。
 
 <!--
 task_id = "SPEC-03-01"
-title = "汇率页前端测试稳定性修复"
+title = "测试证据提交状态校正"
 spec = "SPEC-03-base-data-and-suppliers"
 role = "qa"
 phase = "qa"
-revision = 9
+revision = 10
 created_at = "2026-12-13"
 updated_at = "2026-12-13"
 manager = "codex"
@@ -16,13 +16,10 @@ base_branch = "main"
 allowed_paths = [
   "docs/delivery/SPEC-03-01/test-report.md",
   "docs/delivery/SPEC-03-01/release.md",
-  "frontend/src/app/pages/FxRatesPage.test.tsx",
-  "frontend/src/test/",
 ]
 forbidden_paths = [
   "backend/",
-  "frontend/src/app/pages/FxRatesPage.tsx",
-  "frontend/src/shared/",
+  "frontend/",
   ".github/",
   "docs/tasks/",
   "docs/specs/",
@@ -45,101 +42,60 @@ allowed_tools = [
   "Bash(git log:*)",
   "Bash(git show:*)",
   "Bash(rg:*)",
-  "Bash(python3:*)",
-  "Bash(pnpm:*)",
-  "Bash(node:*)",
 ]
-timeout_seconds = 5400
+timeout_seconds = 1800
 verification = [
   "test -s docs/delivery/SPEC-03-01/test-report.md",
   "test -s docs/delivery/SPEC-03-01/release.md",
-  "cd frontend && pnpm test -- src/app/pages/FxRatesPage.test.tsx",
-  "cd frontend && pnpm lint && pnpm typecheck && pnpm test && pnpm build",
+  "! rg -n '未提交|待经理安排提交' docs/delivery/SPEC-03-01/test-report.md docs/delivery/SPEC-03-01/release.md",
+  "rg -n 'a91e483' docs/delivery/SPEC-03-01/test-report.md docs/delivery/SPEC-03-01/release.md",
 ]
 -->
 
 ## 背景
 
-`SPEC-03-01` 已通过 QA，但 PR #6 的 `frontend` CI 在 push `6b52a6c`（仅发布审批元数据）后连续两次失败：
-
-- 测试文件：`frontend/src/app/pages/FxRatesPage.test.tsx`
-- 失败用例：
-  - `非法汇率（指数记法）被客户端拦截，不发送请求`
-  - `登记请求的 rate 为字符串且不包含 attachmentId`
-- 失败断言：`expect(combobox).toHaveAttribute('aria-expanded', 'true')`
-- 实际：`aria-expanded="false"`；测试等待后仍未打开 antd Select
-- 同一文件在本地和首次 CI 曾通过，说明是测试交互时序不稳定，而非产品断言失效。
-
-经理已按制度追加 `release` invalidated 事件，当前 manifest 为 `REWORK`，需修复测试后重新测试和审批。
+- QA revision 9 修复了 `frontend/src/app/pages/FxRatesPage.test.tsx` 的 antd Select 时序不稳定，并更新了测试/发布证据。
+- 经理已独立复跑单文件 5 次，每次 4/4 通过；随后将测试修复发布为 commit `a91e48370d2a46f2676aeea86708b2099e45d09d`。
+- 当前工作区干净；但 revision 9 报告中仍写有“测试修复未提交/待经理安排提交”等过期表述，需要校正为已提交事实。
 
 ## 目标
 
-1. 修复 `selectOption` 辅助函数的 antd Select 打开方式，消除 CI 时序不稳定：
-   - 优先使用 antd 可靠响应的事件（如 `fireEvent.mouseDown(combobox)` 或点击实际 selector 容器）；
-   - 不要使用固定 `sleep`；
-   - `waitFor` 应有合理超时，但不得通过大幅增加测试总时长掩盖问题；
-   - 选择选项、关闭下拉的等待仍需保留。
-2. 保持两个测试的业务断言不变：非法指数记法被拦截、`rate` 为字符串、请求不含 `attachmentId`。
-3. 只修改 `frontend/src/app/pages/FxRatesPage.test.tsx`（必要时可提取 `frontend/src/test/` 下辅助函数）；不得修改 `FxRatesPage.tsx` 或任何生产代码。
-4. 实际验证：
-   - 单独运行 `FxRatesPage.test.tsx` 至少 5 次，全部通过；
-   - 运行前端全量 `lint`、`typecheck`、`test`、`build`，全部通过；
-   - 记录实际命令、计数、耗时和任何警告。
-5. 更新 `test-report.md`：
-   - 增加 revision 9 小节，记录 CI 失败、根因、修复、稳定性复跑结果；
-   - 更新测试环境/目标 commit/前端测试结论；
-   - 不得删除既有 216/156 等历史证据，只追加说明。
-6. 更新 `release.md`：
-   - 发布前检查中前端门禁状态改为修复后的最新结果；
-   - 记录该测试稳定性修复和残余风险；
-   - `release_mode` 仍为 `dry-run`，不得声称生产发布。
+1. 只修改 `docs/delivery/SPEC-03-01/test-report.md` 和 `docs/delivery/SPEC-03-01/release.md`。
+2. 将 revision 9 中“未提交”“待经理安排提交”“工作区可见”等表述改为：
+   - 测试修复已发布为 `a91e483`；
+   - 发布后工作区干净（除 bridge 编排元数据外）；
+   - `a91e483` 仅修改 `frontend/src/app/pages/FxRatesPage.test.tsx`、`test-report.md`、`release.md`、`manifest.toml`。
+3. 保留 revision 9 的根因、5 次复跑、全量门禁和 `dry-run` 声明，不删除历史。
+4. 明确当前测试结论仍为 `PASS`，release 审批已失效、待用户重新 `批准上线`。
+5. 不得重新运行或声称新的测试数字；沿用已记录的 5×4/4、26 文件/156 用例。
 
 ## 必读
 
-- `AGENTS.md`
-- `docs/development/MANAGER_PLAYBOOK.md` §5.6、§10
 - `docs/delivery/SPEC-03-01/test-report.md`
 - `docs/delivery/SPEC-03-01/release.md`
-- `docs/delivery/SPEC-03-01/code-review.md` §6
-- `frontend/src/app/pages/FxRatesPage.test.tsx`
-- `frontend/src/app/pages/FxRatesPage.tsx`（只读）
-- `frontend/package.json`、测试 setup 与 MSW handlers
+- `git show --stat a91e483`
 
 ## 交付物
 
-- 修复后的 `frontend/src/app/pages/FxRatesPage.test.tsx`
 - 更新后的 `docs/delivery/SPEC-03-01/test-report.md`
 - 更新后的 `docs/delivery/SPEC-03-01/release.md`
-- 可选：`frontend/src/test/` 下的稳定辅助函数
 
 ## 禁止事项
 
-- 不修改生产代码、`FxRatesPage.tsx`、其他页面、API client、权限、迁移、需求、设计、实现报告、代码审查、任务契约、Spec、workflow、bridge 或交付元数据。
-- 不删除或弱化两个失败用例的断言；不得跳过测试、使用 `test.skip`、`--passWithNoTests` 或空断言。
-- 不使用固定 `sleep` 掩盖时序。
-- 不执行 `git add`、`git commit`、`git push`、`git merge`、`git rebase`。
-- 不连接生产环境，不执行真实部署。
-- 不声称未执行的命令通过。
+- 不修改任何代码、测试、配置、需求、设计、实现报告、代码审查、任务契约、Spec、workflow、bridge 或交付元数据。
+- 不执行 `git add/commit/push/merge/rebase/checkout`。
+- 不改变测试结论、审批状态或发布模式。
+- 不删除存在过的 CI 失败事实。
 
 ## 验证
 
-实际执行元数据中的命令。若本机 `pnpm` corepack shim 损坏，可使用缓存 pnpm 10.28.2 的 Node 入口执行同一 `package.json` 脚本，并在报告中写明等价命令；不得修改依赖或 lockfile。
-
-额外自检：
-
-- `FxRatesPage.test.tsx` 连续 5 次全绿；
-- 全量前端 26 文件/156 用例全绿；
-- 生产代码无 diff；
-- `test-report.md` 和 `release.md` 不夸大结果；
-- `release.md` 仍明确 `dry-run`。
+执行元数据中的四条命令：文件非空、过期表述已清除、两份文件都引用 `a91e483`。
 
 ## 报告格式
 
 用中文报告：
 
 1. 任务号与 revision。
-2. 状态：完成 / 阻塞 / 失败。
-3. 根因与修复方式。
-4. 修改文件清单。
-5. 5 次稳定性复跑与全量门禁的实际结果。
-6. 残余风险。
+2. 状态。
+3. 修改的过期表述。
+4. 实际验证命令与结果。
