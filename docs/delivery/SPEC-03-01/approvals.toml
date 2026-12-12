@@ -1,0 +1,14 @@
+schema_version = 1
+task_id = "SPEC-03-01"
+
+[[event]]
+gate = "requirements"
+action = "approved"
+at = "2026-12-12T20:45:20+08:00"
+by = "user"
+recorded_by = "manager"
+statement = "确认需求"
+artifacts = ["requirements.md"]
+artifact_sha256 = ["3bac93e330f717be2ddce50f983ff43abef2b98772f415b120d4ffcc8cf9120f"]
+commit_sha = ""
+reason = ""
