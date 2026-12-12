@@ -3,7 +3,7 @@
 | 项目 | 内容 |
 | --- | --- |
 | Spec 编号 | SPEC-02 |
-| 状态 | READY |
+| 状态 | VERIFYING（本地验收通过；远端 CI 首跑待核验） |
 | 负责人 | 后端 + 前端 |
 | 目标完成日 | 待排期 |
 | 预计人日 | 9.5，必须小于等于 10 |
@@ -1119,15 +1119,77 @@ API 测试可覆盖以上场景，手工命令只用于最终证据留档；不�
 
 ## 14. 完成证据
 
-- 后端测试输出：单元、集成、API 用例数量和结果。
-- 迁移日志：`upgrade 20261212_0001 -> 20261212_0002`、`downgrade base`、再次 `upgrade head`。
-- `bootstrap_iam`、`seed_dev` 连续执行两次的输出和幂等结果。
-- `/me`、IAM 列表/详情、401/403/404 响应样例（脱敏，不含真实令牌）。
-- 审计事件样例：`AUTHZ_ACTION_DENIED`、`AUTHZ_SCOPE_DENIED`、`AUTH_USER_DISABLED`。
-- 前端测试输出、构建产物、登录/守卫/401/403 截图。
-- 浏览器 localStorage 为空的截图或测试断言。
-- CI 首次远端运行记录；规格阶段不得声称已通过。
-- 遗留事项：生产 OIDC 参数、opaque access token 适配、IAM 管理写接口、`CATEGORY/ASSIGNED` 范围、审计查询（SPEC-04）。
+以下为 2026-12-12 本地实际执行结果；不包含 JWT、cookie、密码哈希或完整个人数据。
+
+### 14.1 后端测试与静态检查
+
+| 命令 | 结果 |
+| --- | --- |
+| `uv sync --frozen` | 通过 |
+| `uv run ruff check .` | 通过（0 问题） |
+| `uv run mypy src` | 通过（33 个源文件） |
+| `CAIGOU_TEST_DATABASE_URL=...caigou_test uv run pytest` | `138 passed, 1 warning`（Starlette httpx 弃用警告） |
+
+### 14.2 迁移与 bootstrap/seed 幂等（真实 PostgreSQL 16）
+
+空库 `upgrade head` 后：
+
+```text
+bootstrap_iam #1: roles=8 roles_created=8 roles_updated=0 role_permissions=5 role_permissions_created=5
+bootstrap_iam #2: roles=8 roles_created=0 roles_updated=0 role_permissions=5 role_permissions_created=0
+seed_dev #1: organizations=2 organizations_created=2 departments=3 departments_created=3 users=11 users_created=11 user_roles=11 user_roles_created=11
+seed_dev #2: organizations=2 organizations_created=0 departments=3 departments_created=0 users=11 users_created=0 user_roles=11 user_roles_created=0
+```
+
+迁移回退与恢复：
+
+- `alembic downgrade base` → `alembic upgrade head` 成功。
+- 恢复 `bootstrap_iam` + `seed_dev` 后 `alembic current` 为 `20261212_0002 (head)`。
+- 最终 `iam.role=8`、`iam.role_permission=5`、`iam.organization=2`、`iam.department=3`、`iam.app_user=11`、`iam.user_role=11`，开发库可登录。
+
+`/me` 未认证与无效令牌脱敏样例（真实响应，`traceId` 每次不同）：
+
+```json
+{"type":"https://purchase.example/problems/unauthenticated","title":"未提供认证信息","status":401,"code":"UNAUTHENTICATED","instance":"/api/v1/me","traceId":"<uuid>","detail":"请先登录。"}
+{"type":"https://purchase.example/problems/token-invalid","title":"令牌无效","status":401,"code":"TOKEN_INVALID","instance":"/api/v1/me","traceId":"<uuid>","detail":"请重新登录。"}
+```
+
+审计事件样例（字段来自 `audit.audit_event` 实现，脱敏）：
+
+```json
+{"trace_id":"<uuid>","actor_id":"<uuid>","action":"AUTHZ_ACTION_DENIED","aggregate_type":"IAM_USER","aggregate_id":"<uuid>","before_json":null,"after_json":null,"reason":"MISSING_PERMISSION","ip_address":"127.0.0.1"}
+```
+
+其余审计动作 `AUTHZ_SCOPE_DENIED`、`AUTH_USER_DISABLED`、`AUTH_USER_NOT_PROVISIONED` 由 API/审计测试覆盖。
+
+### 14.3 前端测试与构建
+
+| 命令 | 结果 |
+| --- | --- |
+| `pnpm install --frozen-lockfile` | 通过 |
+| `pnpm lint` | 通过 |
+| `pnpm typecheck` | 通过 |
+| `pnpm test` | `17 files / 104 tests passed` |
+| `pnpm build` | 通过（既有 chunk >500 kB 警告，不阻塞） |
+
+### 14.4 真实 Dex 浏览器验收（本地 Chrome + Playwright）
+
+| 场景 | 实际结果 |
+| --- | --- |
+| 未登录访问 `/` | 跳转 `http://localhost:5173/login?returnTo=%2F`，登录按钮可见 |
+| 未登录访问 `/iam/users` | 跳转 `/login?returnTo=%2Fiam%2Fusers` |
+| `admin@example.com / password` 登录 | 回到原路径 `/iam/users` |
+| `/me` 展示 | 顶部显示“管理员” |
+| IAM 用户页 | 显示“王采购”，“新建用户”按钮因 `iam_user:manage` 可见 |
+| 登录后存储 | `sessionStorage` 存在 `oidc.user:`；`localStorage` 为空 |
+| 退出 | 跳转 `/login`；`sessionStorage` 与 `localStorage` 均为空 |
+| 篡改 `id_token` 后重载 | `/api/v1/me` 返回真实 `401`；跳转 `/login?returnTo=%2F`；`sessionStorage` 已清空，`localStorage` 为空 |
+
+### 14.5 CI 与遗留
+
+- `.github/workflows/backend.yml` 已加入 CI 专用 `local` 认证配置和迁移/种子双跑幂等门禁；前端 workflow 保持 lint/typecheck/test/build。
+- **远端 GitHub Actions 尚未运行，待推送后由开发经理补录首跑记录，不得声称已通过。**
+- 遗留事项：生产 OIDC 参数与 opaque access token 适配、IAM 管理写接口、`CATEGORY`/`ASSIGNED` 范围、审计查询（SPEC-04）。
 
 ## 15. 技术选型与理由
 

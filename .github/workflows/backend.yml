@@ -37,6 +37,10 @@ jobs:
       CAIGOU_ENVIRONMENT: test
       CAIGOU_DATABASE_URL: postgresql+asyncpg://caigou:caigou@localhost:5432/caigou
       CAIGOU_TEST_DATABASE_URL: postgresql+asyncpg://caigou:caigou@localhost:5432/caigou_test
+      # CI 专用测试认证配置；仅用于无 IdP 的自动化测试，不得用于生产或共享环境。
+      CAIGOU_AUTH_PROVIDER: local
+      CAIGOU_LOCAL_JWT_SECRET: ci-only-local-jwt-key-0123456789abcdef
+      CAIGOU_AUTH_CLOCK_SKEW_SECONDS: "0"
     steps:
       - uses: actions/checkout@v4
 
@@ -59,8 +63,38 @@ jobs:
       - name: Test
         run: uv run pytest
 
-      - name: Verify migrations
+      - name: Verify migrations and idempotent bootstrap/seed
+        env:
+          # seed_dev 只在非生产环境执行；CI 使用 local 以便与开发种子一致。
+          CAIGOU_ENVIRONMENT: local
         run: |
+          set -euo pipefail
+
           uv run alembic upgrade head
+
+          # 基线角色/权限和开发种子各执行两次：第二次必须零新增。
+          uv run python -m caigou.cli.bootstrap_iam
+          bootstrap_second="$(uv run python -m caigou.cli.bootstrap_iam)"
+          echo "$bootstrap_second"
+          echo "$bootstrap_second" | grep -q "roles_created=0 roles_updated=0"
+          echo "$bootstrap_second" | grep -q "role_permissions_created=0"
+
+          uv run python -m caigou.cli.seed_dev
+          seed_second="$(uv run python -m caigou.cli.seed_dev)"
+          echo "$seed_second"
+          for token in \
+            organizations_created=0 \
+            departments_created=0 \
+            users_created=0 \
+            user_roles_created=0; do
+            echo "$seed_second" | grep -q "$token"
+          done
+
+          # 迁移回退与重复升级。
           uv run alembic downgrade base
           uv run alembic upgrade head
+
+          # 恢复基线，便于工作流结束后库处于可登录状态。
+          uv run python -m caigou.cli.bootstrap_iam
+          uv run python -m caigou.cli.seed_dev
+          uv run alembic current
