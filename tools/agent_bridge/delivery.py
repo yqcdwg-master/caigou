@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from . import core, worktree
+from . import core, delivery_docs, worktree
 from .contract import TASK_ID_PATTERN, load_contract
 from .errors import ConcurrencyLimitError, DeliveryError, PathOverlapError
 from .roles import get_role_profile
@@ -115,6 +115,7 @@ def create_delivery(task_file: str | Path, repo_root: str | Path | None = None) 
                 f"交付已存在: {contract['task_id']}；请使用 dispatch 复用已有交付"
             )
         record = _prepare_delivery(contract, contract_path, root)
+        _ensure_docs(record, contract)
     return record
 
 
@@ -133,6 +134,21 @@ def dispatch(
 
     with dispatch_lock():
         record = _prepare_delivery(contract, contract_path, root)
+        worktree_path = Path(str(record["worktree"]))
+        _ensure_docs(record, contract)
+        target_status = delivery_docs.dispatch_status(contract["role"], contract["phase"])
+        # 先校验门禁，再在创建 job 前把角色/阶段/状态写入 manifest。
+        delivery_docs.ensure_role_allowed(
+            worktree_path,
+            str(contract["task_id"]),
+            str(contract["role"]),
+            str(contract["phase"]),
+        )
+        delivery_docs.update_manifest_for_dispatch(
+            worktree_path,
+            str(contract["task_id"]),
+            status=target_status,
+        )
         job = core.submit_task(
             title=f"{contract['task_id']} {contract['role']} {contract['phase']}",
             prompt=prompt,
@@ -149,6 +165,12 @@ def dispatch(
             timeout_seconds=contract["timeout_seconds"],
             system_prompt=profile.system_prompt,
             start=start,
+        )
+        delivery_docs.save_manifest(
+            worktree_path,
+            str(contract["task_id"]),
+            delivery_docs.load_manifest(worktree_path, str(contract["task_id"])),
+            append_job_id=str(job["id"]),
         )
         record.setdefault("job_ids", []).append(job["id"])
         record["role"] = contract["role"]
@@ -218,6 +240,88 @@ def _prepare_delivery(
     return save_delivery(record)
 
 
+def _ensure_docs(
+    record: dict[str, Any], contract: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """初始化交付材料；已存在时只读取，不改写审批历史。"""
+    task_id = str(record["task_id"])
+    source = contract or {}
+    created = str(record.get("created_at") or "")[:10] or None
+    return delivery_docs.ensure_delivery_docs(
+        Path(str(record["worktree"])),
+        task_id,
+        spec=str(source.get("spec") or record.get("spec") or ""),
+        title=str(source.get("title") or record.get("title") or task_id),
+        branch=str(record.get("branch") or f"task/{task_id}"),
+        base_branch=str(source.get("base_branch") or record.get("base_branch") or "main"),
+        created_at=created,
+    )
+
+
+def record_approval(
+    task_id: str,
+    gate: str,
+    statement: str,
+    *,
+    reason: str = "",
+) -> dict[str, Any]:
+    """经理记录一次用户审批；只接受用户原话，绑定产物 SHA-256。"""
+    with dispatch_lock():
+        record = get_delivery(task_id)
+        if record.get("status") in INACTIVE_STATUSES:
+            raise DeliveryError(
+                f"交付已取消或关闭，不能记录审批: {task_id}"
+            )
+        worktree_path = Path(str(record["worktree"]))
+        _ensure_docs(record)
+        event = delivery_docs.record_approval(
+            worktree_path, task_id, gate, statement, reason=reason
+        )
+        manifest = delivery_docs.load_manifest(worktree_path, task_id)
+    return {"task_id": task_id, "event": event, "manifest": manifest}
+
+
+def close_delivery(task_id: str, reason: str) -> dict[str, Any]:
+    """经理关闭交付并释放配额；存在活动 job 时拒绝。"""
+    if not isinstance(reason, str) or not reason.strip():
+        raise DeliveryError("close-delivery 需要非空 --reason，说明收尾结论")
+    with dispatch_lock():
+        record = get_delivery(task_id)
+        if record.get("status") in INACTIVE_STATUSES:
+            raise DeliveryError(
+                f"交付已结束: {task_id}（{record.get('status')}）"
+            )
+        active_jobs = _active_job_ids(task_id, record)
+        if active_jobs:
+            raise DeliveryError(
+                f"交付 {task_id} 仍有未结束的 job: {', '.join(active_jobs)}；"
+                "请等待或取消后再关闭"
+            )
+        worktree_path = Path(str(record["worktree"]))
+        _ensure_docs(record)
+        manifest = delivery_docs.save_manifest(
+            worktree_path,
+            task_id,
+            delivery_docs.load_manifest(worktree_path, task_id),
+            status="CLOSED",
+        )
+        record["status"] = "CLOSED"
+        record["closed_reason"] = reason.strip()
+        save_delivery(record)
+    return {"delivery": record, "manifest": manifest}
+
+
+def delivery_status(task_id: str) -> dict[str, Any]:
+    """合并 delivery.json 与 manifest/gate 状态，JSON 结构保持稳定。"""
+    record = get_delivery(task_id)
+    worktree_path = Path(str(record["worktree"]))
+    _ensure_docs(record)
+    snapshot = delivery_docs.delivery_snapshot(worktree_path, task_id)
+    payload = dict(record)
+    payload.update(snapshot)
+    return payload
+
+
 def _active_job_ids(task_id: str, record: dict[str, Any]) -> list[str]:
     """返回该交付仍处于 QUEUED/RUNNING 的 job，避免两个角色同时写同一 worktree。"""
     known = {str(job_id) for job_id in record.get("job_ids") or []}
@@ -281,7 +385,7 @@ def _pair_overlaps(left: str, right: str) -> bool:
 
 
 def format_delivery(record: dict[str, Any]) -> str:
-    job_ids = record.get("job_ids") or []
+    job_ids = record.get("job_ids") or record.get("bridge_job_ids") or []
     lines = [
         f"{record.get('task_id')}  {record.get('status')}  "
         f"{record.get('role')}/{record.get('phase')}",
@@ -289,6 +393,19 @@ def format_delivery(record: dict[str, Any]) -> str:
         f"worktree={record.get('worktree')}",
         f"jobs={len(job_ids)}" + (f"  last={job_ids[-1]}" if job_ids else ""),
     ]
+    if record.get("manifest_status"):
+        lines.insert(1, f"manifest={record['manifest_status']}")
+    gates = record.get("gates") or {}
+    if gates:
+        rendered = "  ".join(
+            f"{name}={gates[name].get('status', '?')}"
+            + ("*" if gates[name].get("stale") else "")
+            for name in delivery_docs.GATE_NAMES
+            if name in gates
+        )
+        lines.append(f"gates: {rendered}")
+        if record.get("stale"):
+            lines.append("stale=true")
     return "\n".join(lines)
 
 
@@ -301,8 +418,10 @@ __all__ = [
     "MAX_ACTIVE_DELIVERIES",
     "active_deliveries",
     "cancel_delivery",
+    "close_delivery",
     "create_delivery",
     "delivery_path",
+    "delivery_status",
     "dispatch",
     "dispatch_lock",
     "format_delivery",
@@ -310,5 +429,6 @@ __all__ = [
     "list_deliveries",
     "load_delivery",
     "paths_overlap",
+    "record_approval",
     "save_delivery",
 ]

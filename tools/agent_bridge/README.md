@@ -51,6 +51,28 @@ agent_bridge ──launch──▶ runner ──▶ claude -p --output-format st
 - `cancel` 取消 job 时会把对应交付置为 `CANCELLED`，释放并发配额。
 - 超过契约 `timeout_seconds` 时终止 Claude 进程组并写入 `TIMED_OUT`；该状态不会被 `refresh_status` 改回 `FAILED`。
 
+## 交付材料、审批与角色门禁（MGR-03）
+
+`create-delivery` 会在任务 worktree 中初始化 `docs/delivery/<TASK-ID>/manifest.toml`
+与 `approvals.toml`；角色产物（`requirements.md`、`design.md` 等）仍由员工生成，
+bridge 不创建占位文件。`manifest.toml` 记录状态、分支和 `bridge_job_ids`；
+`approvals.toml` 是追加式事件日志，历史事件不会被重写。
+
+角色上岗门禁：
+
+| 角色 | 允许条件 |
+| --- | --- |
+| `pm` | manifest 状态为 `DRAFT` 或 `REWORK` |
+| `tl`（design） | `requirements` 审批当前有效且哈希匹配 |
+| `dev` | `design` 审批当前有效且哈希匹配 |
+| `tl`（review） | `design` 审批当前有效 |
+| `qa` | `design` 审批有效，且 `code-review.md` 结论包含 `PASS` |
+
+审批与产物 SHA-256 绑定；`release` gate 额外绑定 worktree HEAD。绑定产物被修改、
+哈希不匹配或 HEAD 变化时，该 gate 变为 `stale`，上游失效会级联使下游 `stale`，
+对应角色分派被拒绝。`record-approval` 只接受用户原话：`确认需求`、`确认技术方案`、
+`批准上线`，不得改写或由员工代填。
+
 ## 交付 CLI
 
 从仓库根目录执行：
@@ -58,7 +80,7 @@ agent_bridge ──launch──▶ runner ──▶ claude -p --output-format st
 ```bash
 PY=backend/.venv/bin/python
 
-# 只创建交付、分支与 worktree，不启动员工
+# 只创建交付、分支、worktree 与交付材料，不启动员工
 $PY tools/agent_bridge/bridge.py create-delivery \
   --task-file docs/tasks/T02-09-iam-export.md \
   --repo-root .
@@ -69,11 +91,19 @@ $PY tools/agent_bridge/bridge.py dispatch \
   --repo-root . \
   --max-budget-usd 5
 
-# 查询交付状态（角色、分支、worktree、job 列表）
+# 查询交付状态（manifest 状态、三个 gate、stale、最后 job、worktree）
 $PY tools/agent_bridge/bridge.py delivery-status T02-09 --json
+
+# 用户明确确认后记录审批；statement 必须是用户原话
+$PY tools/agent_bridge/bridge.py record-approval T02-09 \
+  --gate requirements --statement "确认需求" --json
+
+# 经理关闭交付并释放并发配额（不得有 QUEUED/RUNNING job）
+$PY tools/agent_bridge/bridge.py close-delivery T02-09 --reason "交付完成"
 ```
 
 `--repo-root` 省略时使用 bridge 所在仓库根目录。`create-delivery` 与 `dispatch` 都受并发上限和路径重叠规则约束。
+`record-approval` 与 `close-delivery` 由经理调用；bridge 不访问网络、不创建 PR、不执行发布。
 
 ## CLI
 
