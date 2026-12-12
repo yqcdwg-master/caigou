@@ -8,9 +8,11 @@ from pathlib import Path
 
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from agent_bridge import core
+    from agent_bridge import core, delivery
+    from agent_bridge.errors import BridgeError
 else:
-    from . import core
+    from . import core, delivery
+    from .errors import BridgeError
 
 
 def _read_prompt(args: argparse.Namespace) -> str:
@@ -58,6 +60,22 @@ def build_parser() -> argparse.ArgumentParser:
     wait.add_argument("--timeout", type=float, default=60.0)
     wait.add_argument("--interval", type=float, default=2.0)
     wait.add_argument("--json", action="store_true")
+
+    create = subparsers.add_parser("create-delivery", help="按任务契约创建交付与 worktree")
+    create.add_argument("--task-file", required=True)
+    create.add_argument("--repo-root")
+    create.add_argument("--json", action="store_true")
+
+    dispatch = subparsers.add_parser("dispatch", help="按任务契约异步分派角色员工")
+    dispatch.add_argument("--task-file", required=True)
+    dispatch.add_argument("--repo-root")
+    dispatch.add_argument("--model")
+    dispatch.add_argument("--max-budget-usd", type=float)
+    dispatch.add_argument("--json", action="store_true")
+
+    delivery_status = subparsers.add_parser("delivery-status", help="查询交付状态")
+    delivery_status.add_argument("task_id")
+    delivery_status.add_argument("--json", action="store_true")
     return parser
 
 
@@ -95,9 +113,40 @@ def main() -> int:
             status = core.wait_until_terminal(
                 args.job_id, timeout_seconds=args.timeout, interval_seconds=args.interval
             )
+        elif args.command == "create-delivery":
+            record = delivery.create_delivery(args.task_file, repo_root=args.repo_root)
+            if args.json:
+                print(json.dumps(record, ensure_ascii=False, indent=2))
+            else:
+                print(delivery.format_delivery(record))
+            return 0
+        elif args.command == "dispatch":
+            dispatched = delivery.dispatch(
+                args.task_file,
+                repo_root=args.repo_root,
+                model=args.model,
+                max_budget_usd=args.max_budget_usd,
+            )
+            if args.json:
+                print(json.dumps(dispatched, ensure_ascii=False, indent=2))
+            else:
+                print(delivery.format_delivery(dispatched["delivery"]))
+                print()
+                print(core.format_status(dispatched["job"]))
+            return 0
+        elif args.command == "delivery-status":
+            record = delivery.get_delivery(args.task_id)
+            if args.json:
+                print(json.dumps(record, ensure_ascii=False, indent=2))
+            else:
+                print(delivery.format_delivery(record))
+            return 0
         else:
             raise SystemExit(f"未知命令: {args.command}")
     except KeyError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    except BridgeError as exc:
         print(str(exc), file=sys.stderr)
         return 2
 
