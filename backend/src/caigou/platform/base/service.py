@@ -630,8 +630,14 @@ class BaseService:
             allowed = await self._authorized_org_ids(principal)
             if entity.org_id not in allowed:
                 raise ResourceNotFoundError(out_of_scope=True)
-        current = await self._base_row_after_write(type_key, entity_id)
+
+        # 组织范围检查通过后再锁定行，避免越权请求持有写锁；锁定读取会在
+        # READ COMMITTED 下等待先提交者并重新读取其最新版本，使版本校验可靠。
+        entity = await self._repo.lock_base_entity(type_key, entity_id)
+        if entity is None:  # pragma: no cover - 本期无删除操作
+            raise ResourceNotFoundError(out_of_scope=False)
         if entity.version != expected_version:
+            current = await self._base_row_after_write(type_key, entity_id)
             raise VersionConflictError(current)
 
         fields = _validate_base_data_fields(type_key, body, creating=False)
@@ -690,8 +696,13 @@ class BaseService:
             allowed = await self._authorized_org_ids(principal)
             if entity.org_id not in allowed:
                 raise ResourceNotFoundError(out_of_scope=True)
-        current = await self._base_row_after_write(type_key, entity_id)
+
+        # 与编辑相同：先通过对象级范围检查，再锁定行并校验最新版本。
+        entity = await self._repo.lock_base_entity(type_key, entity_id)
+        if entity is None:  # pragma: no cover - 本期无删除操作
+            raise ResourceNotFoundError(out_of_scope=False)
         if entity.version != expected_version:
+            current = await self._base_row_after_write(type_key, entity_id)
             raise VersionConflictError(current)
 
         target_status = "ACTIVE" if action == "activate" else "INACTIVE"

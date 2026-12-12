@@ -317,3 +317,134 @@ gvm 初始化拦截（`GVM_ROOT not set`）；因此改用 Python `subprocess` �
 4. 导入页客户端校验仅为 UX 级，服务端仍为唯一权威；未知供应商状态会原样展示，
    不会静默当作启用。
 5. 按 Q4/任务禁令，本期未实现汇率附件上传，页面与请求均不涉及附件。
+
+## 8. 基础数据乐观锁并发修复（revision 6）
+
+本节记录经理独立复核发现的 `MAJOR` 并发丢失更新缺陷的根因、修复与回归证据；
+第 1～7 节的既有实现与验证结论在本次修复前仍然成立。
+
+### 8.1 修改文件清单
+
+修改：
+
+- `backend/src/caigou/platform/base/repository.py`（新增 `lock_base_entity`）
+- `backend/src/caigou/platform/base/service.py`（编辑与启停改为锁定后校验版本）
+
+新增：
+
+- `backend/tests/integration/test_base_concurrency.py`（真实 PostgreSQL 并发回归）
+
+未修改：需求、设计、前端、迁移、任务契约、Spec、workflow、bridge、交付元数据；
+未执行 commit/push/merge/force push。
+
+### 8.2 根因
+
+旧实现 `update_base_data` / `change_base_data_status` 只做普通查询
+（`repository.py` 的 `get_base_entity` 相当于 `SELECT ...`），随后在 Python 中比较
+`entity.version != expected_version`，再递增版本并提交。该“先读后判再写”不是原子操作：
+
+- 两个并发事务都能在对方提交前读到同一版本 `1`，都通过版本检查；
+- 两者先后 `UPDATE` 同一行，后提交者覆盖先提交者；
+- 最终 `version = 2`，两次请求都返回成功，`VERSION_CONFLICT` 契约被破坏。
+
+在 PostgreSQL `READ COMMITTED` 下，普通 `SELECT` 不受行锁阻塞，因此旧实现必然
+可以复现该丢失更新。
+
+### 8.3 修复方式
+
+采用契约允许的“行锁 + 锁定后校验版本”方案，不使用全表串行化、进程内锁，
+也不降低组织范围检查：
+
+1. 先执行原有普通查询，完成存在性与对象级组织范围检查（越权仍返回 404，
+   且不会提前持有写锁）。
+2. 通过新增的 `BaseRepository.lock_base_entity` 执行
+   `SELECT ... FOR UPDATE` 并 `populate_existing()`，重新读取实体。
+   - `READ COMMITTED` 下若另一事务已锁定该行，本次读取会等待其提交或回滚；
+   - 等待结束后 PostgreSQL 重新评估并返回最新已提交行（含新 `version`）；
+   - `populate_existing()` 确保 ORM 身份映射中的旧属性被刷新。
+3. 使用锁定读取后的 `entity.version` 与 `expected_version` 比较：
+   - 不一致：在持锁事务内读取当前快照并抛出 `VersionConflictError`（API 映射为
+     409 `VERSION_CONFLICT`，携带正确 `currentVersion` 与摘要），随后事务回滚，
+     **不写业务审计、不产生部分更新**；
+   - 一致：唯一成功方继续更新字段/状态、`version + 1`、写审计并提交。
+4. 编辑与启停两个用例使用同一模式；API 路径、字段、错误码、审计动作均未改变。
+
+同一 `expected_version` 的并发写因此只能在行锁上串行，第二个提交者必然读到
+被递增后的版本并返回 409。
+
+### 8.4 并发回归测试设计
+
+`backend/tests/integration/test_base_concurrency.py` 使用两个独立的
+`AsyncSession`（各自从同一 `create_async_engine` 工厂获取连接）执行服务方法：
+
+- 先由独立的第三方 `asyncpg` 连接 `BEGIN` 并对目标行 `SELECT ... FOR UPDATE`，
+  强制两个写请求在各自读取后停在写/锁阶段；
+- 轮询 `pg_locks` 中未授予的锁，确认两个事务均已阻塞后再释放第三方锁，
+  避免用固定 `sleep` 造成时序不稳定；
+- 随后 `asyncio.gather` 收集两个结果。
+
+覆盖用例：
+
+1. **并发编辑**：两个会话都以 `expectedVersion = 1` 将名称分别改为“更新A”“更新B”。
+   断言恰好一个成功、一个 `VersionConflictError`；冲突方 `current.version == 2`
+   且内容为成功方值；数据库最终 `version = 2`、名称等于成功方；业务审计
+   `BASE_DATA_UPDATED` 恰好 1 条。
+2. **并发状态动作**：两个会话都以 `expectedVersion = 1` 执行 `deactivate`。
+   断言恰好一个成功、一个 `VersionConflictError`；最终 `version = 2`、状态为
+   `INACTIVE`；业务审计 `BASE_DATA_STATUS_CHANGED` 恰好 1 条（版本只增加一次）。
+3. **越权仍被拦截**：使用不包含目标组织的 principal 编辑，断言返回
+   `ResourceNotFoundError(out_of_scope=True)`，版本与内容不变、无业务审计。
+
+### 8.5 旧实现失败 / 新实现通过证据
+
+修复前（旧实现）先运行上述测试文件，结果为 `FF.`（越权用例本就通过），
+两个并发用例均失败：两个请求都返回成功，两个结果都是 `version=2` 的
+`BaseDataRow`（编辑用例分别为“更新A”“更新B”），即真实丢失更新；断言
+`len(successes) == 1` 失败，直接复现经理用 PostgreSQL 报告的现象。
+
+修复后同一测试文件运行结果：`3 passed`。
+
+### 8.6 实际验证命令与结果
+
+环境说明：本 worktree 的 `backend/.venv` 为空，仍使用主仓库已安装依赖的虚拟环境，
+通过 `--no-sync` 运行；pytest 的 `pythonpath = ["src"]` 以 worktree 的
+`pyproject.toml` 为根，加载的是本 worktree 源码（旧实现失败、修复后通过的对照
+已证明这一点）。未修改任何依赖版本。
+
+```bash
+uv run --directory /Users/apple/code/caigou/backend --no-sync ruff check \
+  /Users/apple/.codex/worktrees/SPEC-03-01/caigou/backend/src \
+  /Users/apple/.codex/worktrees/SPEC-03-01/caigou/backend/tests
+```
+
+结果：`All checks passed!`
+
+```bash
+uv run --directory /Users/apple/code/caigou/backend --no-sync mypy \
+  --config-file /Users/apple/.codex/worktrees/SPEC-03-01/caigou/backend/pyproject.toml \
+  /Users/apple/.codex/worktrees/SPEC-03-01/caigou/backend/src
+```
+
+结果：`Success: no issues found in 46 source files`。
+
+```bash
+uv run --directory /Users/apple/code/caigou/backend --no-sync \
+  --env-file /tmp/caigou_spec03_test.env \
+  pytest /Users/apple/.codex/worktrees/SPEC-03-01/caigou/backend/tests
+```
+
+结果：`216 passed, 1 warning in 32.89s`（修复前为 213；新增 3 条并发/越权用例），
+仅保留既有 Starlette `httpx` 弃用警告。
+
+### 8.7 残余风险
+
+1. `SELECT ... FOR UPDATE` 会在同一行上串行化并发写：高竞争时后到请求排队等待，
+   属预期行为；作用域仅为单个资源行，未使用表级或全局锁。
+2. 版本校验的正确性依赖锁定读取后的最新版本。先行的普通查询只用于存在性与
+   组织范围检查；若后续有人在“范围检查”和“锁定”之间插入业务写入，需要重新评估。
+3. 方案依赖 PostgreSQL `READ COMMITTED` 语义。若将来把隔离级别改为
+   `REPEATABLE READ`，被阻塞的锁定读取会以 `40001` 序列化失败中止，而不是读取
+   新版本；届时需要增加重试或改用带 `WHERE version = :expected` 的条件更新。
+4. 冲突方在持锁事务内读取当前快照后立即回滚，持锁时间很短；未观察到额外风险。
+5. 并发测试通过 `pg_locks` 判断两个事务已阻塞，依赖测试库连接具备正常的
+   `pg_locks` 可见性，且连接池至少可提供 2 个连接（默认满足）。

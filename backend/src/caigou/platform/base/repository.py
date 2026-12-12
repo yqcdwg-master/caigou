@@ -379,6 +379,23 @@ class BaseRepository:
         model, _ = _base_model(type_key)
         return await self._session.get(model, entity_id)
 
+    async def lock_base_entity(self, type_key: str, entity_id: UUID) -> Any:
+        """以 ``SELECT ... FOR UPDATE`` 重新读取实体。
+
+        调用方必须先完成对象级范围检查再调用本方法。在 PostgreSQL
+        ``READ COMMITTED`` 下，若并发事务已先锁定并提交该行，这里的锁定读取
+        会等待其结束并返回最新已提交版本，从而让版本校验发现冲突。
+        """
+
+        model, _ = _base_model(type_key)
+        statement = (
+            select(model)
+            .where(model.id == entity_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        return await self._session.scalar(statement)
+
     async def get_currency_by_code(self, code: str) -> Currency | None:
         return await self._session.scalar(
             select(Currency).where(Currency.code == code)
