@@ -29,7 +29,7 @@ os.environ.setdefault("CAIGOU_AUTH_CLOCK_SKEW_SECONDS", "0")
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 TEST_DATABASE_URL = os.environ.get("CAIGOU_TEST_DATABASE_URL", "")
-FOUNDATION_SCHEMAS = ("audit", "iam", "ops")
+FOUNDATION_SCHEMAS = ("audit", "base", "iam", "ops")
 
 CompletedProcess = subprocess.CompletedProcess[str]
 
@@ -109,6 +109,8 @@ def _run_cli(module: str, database_url: str, environment: str) -> CompletedProce
         **os.environ,
         "CAIGOU_DATABASE_URL": database_url,
         "CAIGOU_ENVIRONMENT": environment,
+        # 确保子进程导入当前工作树的 src，而不是编辑安装指向的其他路径。
+        "PYTHONPATH": str(BACKEND_ROOT / "src"),
     }
     return subprocess.run(
         [sys.executable, "-m", module],

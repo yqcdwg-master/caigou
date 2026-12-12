@@ -24,6 +24,7 @@ from caigou.platform.iam.repository import IamRepository
 from caigou.platform.iam.security_audit import (
     ACTION_USER_DISABLED,
     ACTION_USER_NOT_PROVISIONED,
+    AGGREGATE_IAM_USER,
     NIL_UUID,
     REASON_USER_DISABLED,
     REASON_USER_NOT_PROVISIONED,
@@ -65,6 +66,7 @@ def build_security_audit_event(
     actor_id: uuid.UUID | None,
     aggregate_id: uuid.UUID,
     after_json: dict[str, object] | None = None,
+    aggregate_type: str = AGGREGATE_IAM_USER,
 ) -> SecurityAuditEvent:
     """从请求上下文构造审计事件，只携带必要的非敏感字段。"""
 
@@ -76,6 +78,7 @@ def build_security_audit_event(
         trace_id=request_trace_id(request),
         path=request.url.path,
         ip_address=request_client_ip(request),
+        aggregate_type=aggregate_type,
         after_json=after_json,
     )
 

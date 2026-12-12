@@ -4,6 +4,7 @@ from dataclasses import FrozenInstanceError
 
 import pytest
 
+from caigou.platform.base import permissions as _base_permissions  # noqa: F401
 from caigou.platform.iam.permissions import (
     BASELINE_PERMISSIONS,
     DuplicatePermissionError,
@@ -90,50 +91,68 @@ def test_ensure_registered_reports_missing_codes() -> None:
     assert "pr:create" in str(exc_info.value)
 
 
-def test_module_registry_contains_only_spec_02_baseline() -> None:
-    expected = {
+def test_module_registry_contains_spec_02_and_registered_extensions() -> None:
+    spec_02_codes = {
         "iam_user:read",
         "iam_user:manage",
         "iam_role:read",
         "iam_role:manage",
     }
+    spec_03_codes = {
+        "supplier:read",
+        "supplier:import",
+        "base_data:read",
+        "base_data:manage",
+        "fx_rate:read",
+        "fx_rate:register",
+    }
 
-    assert registered_permission_codes() == expected
-    assert {definition.code for definition in BASELINE_PERMISSIONS} == expected
-    for code in expected:
+    assert spec_02_codes <= registered_permission_codes()
+    assert spec_03_codes <= registered_permission_codes()
+    assert {definition.code for definition in BASELINE_PERMISSIONS} == spec_02_codes
+    for code in spec_02_codes:
         definition = get_permission(code)
         assert definition is not None
         assert definition.owner_spec == "SPEC-02"
+    for code in spec_03_codes:
+        definition = get_permission(code)
+        assert definition is not None
+        assert definition.owner_spec == "SPEC-03"
 
 
-def test_baseline_role_permission_mapping_matches_spec() -> None:
+def test_baseline_role_permission_mapping_merges_registered_extensions() -> None:
     mapping = baseline_role_permissions()
 
-    assert mapping == {
-        "APPLICANT": (),
-        "BUYER": (),
-        "PURCHASE_MANAGER": (),
-        "RECEIVER": (),
-        "FINANCE_CLERK": (),
-        "AUDITOR": ("iam_user:read",),
-        "ADMIN": (
-            "iam_user:read",
-            "iam_user:manage",
-            "iam_role:read",
-            "iam_role:manage",
-        ),
-        "INTEGRATION": (),
-    }
-
-    for role_code in (
-        "APPLICANT",
-        "BUYER",
-        "PURCHASE_MANAGER",
-        "RECEIVER",
-        "FINANCE_CLERK",
-        "INTEGRATION",
-    ):
-        assert mapping[role_code] == ()
+    assert mapping["APPLICANT"] == ()
+    assert mapping["RECEIVER"] == ()
+    assert mapping["FINANCE_CLERK"] == ()
+    assert mapping["BUYER"] == (
+        "supplier:read",
+        "supplier:import",
+        "base_data:read",
+        "fx_rate:read",
+        "fx_rate:register",
+    )
+    assert mapping["PURCHASE_MANAGER"] == (
+        "supplier:read",
+        "base_data:read",
+        "fx_rate:read",
+    )
+    assert mapping["AUDITOR"] == (
+        "iam_user:read",
+        "supplier:read",
+        "base_data:read",
+        "fx_rate:read",
+    )
+    assert mapping["ADMIN"] == (
+        "iam_user:read",
+        "iam_user:manage",
+        "iam_role:read",
+        "iam_role:manage",
+        "base_data:read",
+        "base_data:manage",
+    )
+    assert mapping["INTEGRATION"] == ("supplier:import",)
 
 
 def test_baseline_role_permission_mapping_is_immutable() -> None:

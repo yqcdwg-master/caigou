@@ -1,0 +1,210 @@
+# SPEC-03-01 实现报告（基础数据与供应商后端）
+
+| 项目 | 内容 |
+| --- | --- |
+| 任务号 | `SPEC-03-01` |
+| revision | 3 |
+| 角色 | Dev（受开发经理管理） |
+| 阶段 | implementation |
+| 分支 | `task/SPEC-03-01` |
+| 基线 | `main` |
+| 依据设计 | `docs/delivery/SPEC-03-01/design.md`（SHA-256 `df0051ae…a9f947`） |
+| 依据需求 | `docs/delivery/SPEC-03-01/requirements.md`（SHA-256 `3bac93e3…f9120f`） |
+
+## 1. 修改文件清单
+
+新增：
+
+- `backend/migrations/versions/20261212_0003_base.py`
+- `backend/src/caigou/platform/base/__init__.py`
+- `backend/src/caigou/platform/base/values.py`
+- `backend/src/caigou/platform/base/models.py`
+- `backend/src/caigou/platform/base/permissions.py`
+- `backend/src/caigou/platform/base/importing.py`
+- `backend/src/caigou/platform/base/repository.py`
+- `backend/src/caigou/platform/base/service.py`
+- `backend/src/caigou/platform/base/seed.py`
+- `backend/src/caigou/cli/seed_base_data.py`
+- `backend/src/caigou/api/base_common.py`
+- `backend/src/caigou/api/suppliers.py`
+- `backend/src/caigou/api/base_data.py`
+- `backend/src/caigou/api/fx_rates.py`
+- `backend/tests/unit/test_base_values.py`
+- `backend/tests/unit/test_base_import_validation.py`
+- `backend/tests/unit/test_base_permissions.py`
+- `backend/tests/api/test_suppliers.py`
+- `backend/tests/api/test_base_data.py`
+- `backend/tests/api/test_fx_rates.py`
+- `backend/tests/integration/test_supplier_import.py`
+- `backend/tests/integration/test_base_migration.py`
+- `backend/tests/integration/test_base_constraints.py`
+- `backend/tests/integration/test_base_seed.py`
+- `docs/delivery/SPEC-03-01/implementation.md`（本文件）
+
+修改：
+
+- `backend/src/caigou/api/router.py`（挂载供应商、基础数据、汇率路由）
+- `backend/src/caigou/main.py`（启动时导入 SPEC-03 权限注册）
+- `backend/src/caigou/cli/bootstrap_iam.py`（引导时导入 SPEC-03 权限注册）
+- `backend/src/caigou/platform/iam/permissions.py`（角色权限扩展注册与基线合并）
+- `backend/src/caigou/platform/iam/security_audit.py`（新增供应商/基础数据/汇率聚合类型）
+- `backend/src/caigou/api/auth.py`（安全审计事件支持传入聚合类型，默认值不变）
+- `backend/tests/conftest.py`（基础 schema 重置、CLI 子进程 `PYTHONPATH`）
+- `backend/tests/api/conftest.py`（新增基础数据 API 客户端与组织夹具）
+- `backend/tests/integration/test_migrations.py`（head revision 与 `base` schema 断言）
+- `backend/tests/integration/test_bootstrap_iam.py`（合并后的权限与角色授权数量）
+- `backend/tests/unit/test_permissions.py`（基线 + SPEC-03 扩展权限断言）
+
+未修改：
+
+- `docs/delivery/SPEC-03-01/requirements.md`、`design.md`、`manifest.toml`、
+  `approvals.toml`
+- 任务契约、`docs/specs/`、`.github/workflows/`、`tools/agent_bridge/`、前端
+- 已应用迁移 `0001`、`0002`；未执行任何 Git 写操作、真实部署或生产迁移
+
+## 2. 实现要点
+
+### 2.1 数据库迁移
+
+`20261212_0003_base.py` 新建 `base` schema 与 7 张表：`currency`、`uom`、
+`category`、`delivery_location`、`supplier`、`supplier_contact`、
+`fx_rate_reference`。约束与索引名称按设计逐项落地，包括：
+
+- `supplier.external_id`、`supplier.code`、`fx_rate_reference.source_digest` 唯一；
+- 基础数据按 `(org_id, code)` 唯一；
+- 联系人主联系人部分唯一索引：`is_primary AND is_current`；
+- 供应商 `synced_at DESC`、汇率 `rate_date DESC` 索引；
+- `downgrade` 逆序删表并删除 `base` schema。
+
+### 2.2 领域与持久化
+
+- `values.py`：状态枚举、联系人匹配键、来源摘要、代码校验，以及**禁用浮点**的
+  十进制字符串解析（最多 10 位整数 + 10 位小数，拒绝指数/NaN/负数/零/超精度），
+  对外统一 10 位小数格式化。
+- `models.py` / `repository.py`：SQLAlchemy 2.0 映射与查询仓储；供应商分页、
+  排序白名单、详情、联系人锁定；基础数据按组织范围过滤；汇率查询与重复键定位。
+- 供应商导入在写入前完成全部结构校验（最多 1000 家、每家最多 20 个联系人，
+  必填/长度/状态/邮箱/电话、重复 `externalId`、重复联系人匹配键、多个主联系人），
+  结构错误整批返回 422 且**零写入**。
+- 导入写入顺序稳定（按 `externalId` 排序），使用 `FOR UPDATE` 锁定已存在供应商与
+  联系人，`INSERT ... ON CONFLICT DO NOTHING` 处理并发首次插入；快照早于
+  `synced_at` 的行跳过并计入 `skippedStale`。
+- 联系人同步维护 `is_current`：本批未出现的联系人置为非当前，回归时复用原行；
+  主联系人先清零再设置，避免部分唯一索引冲突。
+
+### 2.3 事务、审计与错误契约
+
+- 导入复用认证依赖在同一 `AsyncSession` 上已开启的事务，并在末尾显式提交；
+  未开启事务时使用 `session.begin()`。两种路径都保证整批原子性。
+  （注意：不能无条件调用 `session.begin()`，否则真实请求中认证查询已开启事务会
+  触发 `InvalidRequestError`。）
+- 业务审计（供应商创建/更新/状态变更/批量导入、基础数据创建/更新/启停、汇率登记）
+  与业务写入同一事务落盘；拒绝访问审计通过 `DatabaseSecurityAuditSink` 独立短事务。
+- 所有错误返回 `application/problem+json`；覆盖 401/403/404/409/422/428。
+- 基础数据写操作使用 ETag/`If-Match` 乐观锁：缺失或非法返回 428，版本不一致返回
+  409（带 `currentVersion`/`current`）。
+- 组织范围：基础数据按 `Principal.org_ids` 过滤，越权读取按 404、越权写入按 403；
+  `ALL_AUDIT` 只读且不能用于写入；供应商与汇率为全局数据。
+- 汇率 `attachmentId` 一律拒绝（`ATTACHMENT_NOT_SUPPORTED`），实现不落附件。
+
+### 2.4 权限
+
+注册 `supplier:read`、`supplier:import`、`base_data:read`、`base_data:manage`、
+`fx_rate:read`、`fx_rate:register` 六个权限，并在 `platform/iam/permissions.py` 增加
+可幂等合并的角色权限扩展机制。`bootstrap_iam` 与 `main.py` 导入 SPEC-03 权限模块，
+引导后角色权限数量由 13 增至 19；SPEC-02 既有断言已同步为合并后的期望值。
+
+### 2.5 种子与 CLI
+
+`seed_base_data.py` 拒绝 `production`/`prod`，在单个事务内写入币种、单位、分类、
+交付地点、供应商与联系人；以自然键幂等，可重复执行。种子依赖 `seed_dev` 创建的
+`ORG-HQ`、`ORG2` 组织。
+
+## 3. 与设计的偏差
+
+1. **导入事务复用**：设计描述为“单个数据库事务”，实现根据真实依赖链（认证与业务
+   共享请求级会话）改为“若事务已存在则复用并显式提交，否则新建事务”。语义不变，
+   但修复了设计未显式覆盖的会话事务冲突。
+2. **汇率并发重复**：唯一约束竞争时，回滚后重新查询已存在记录以返回真实
+   `existingId`；查询不到时回退随机 UUID（仅用于错误详情）。
+3. **列表响应省略空值**：基础数据列表与详情统一 `response_model_exclude_none=True`，
+   使单位/币种不输出不适用的组织字段，与设计字段表一致。
+4. **导入错误行对齐**：`invalidRows` 保留原始数组下标；非对象元素以空对象占位，
+   避免过滤后行号错位。
+5. 其余接口路径、字段、状态码、排序白名单、上限值与设计一致。
+
+## 4. 实际验证命令与结果
+
+说明：当前 worktree 的 `backend/.venv` 为空，离线执行
+`uv sync --offline --frozen` 因本机缓存缺少 `mypy==1.20.2` 而失败。因此以下命令
+使用主仓库已安装依赖的虚拟环境（`uv run --directory /Users/apple/code/caigou/backend
+--no-sync`），被测源码与测试均为本 worktree 的绝对路径；未修改任何依赖版本。
+
+Ruff：
+
+```bash
+uv run --directory /Users/apple/code/caigou/backend --no-sync ruff check \
+  /Users/apple/.codex/worktrees/SPEC-03-01/caigou/backend/src \
+  /Users/apple/.codex/worktrees/SPEC-03-01/caigou/backend/tests
+```
+
+结果：`All checks passed!`。
+
+严格 mypy：
+
+```bash
+uv run --directory /Users/apple/code/caigou/backend --no-sync mypy \
+  --config-file /Users/apple/.codex/worktrees/SPEC-03-01/caigou/backend/pyproject.toml \
+  /Users/apple/.codex/worktrees/SPEC-03-01/caigou/backend/src
+```
+
+结果：`Success: no issues found in 46 source files`。
+
+真实 PostgreSQL 全量测试（`CAIGOU_TEST_DATABASE_URL` 指向 `caigou_test`）：
+
+```bash
+uv run --directory /Users/apple/code/caigou/backend --no-sync \
+  --env-file /tmp/caigou_spec03_test.env \
+  pytest -q /Users/apple/.codex/worktrees/SPEC-03-01/caigou/backend/tests
+```
+
+结果：`213 passed`，仅有 1 条既有 Starlette `httpx` 弃用警告。其中专门重跑：
+
+```bash
+uv run --directory /Users/apple/code/caigou/backend --no-sync \
+  --env-file /tmp/caigou_spec03_test.env pytest -q \
+  .../tests/integration/test_supplier_import.py
+```
+
+结果：`7 passed`。
+
+## 5. 覆盖证据摘要
+
+- **迁移**：`test_migrations` 校验 head 为 `20261212_0003` 与 `base` schema 7 张表；
+  `test_base_migration` 验证 `upgrade head` 与 `downgrade base` 往返可执行。
+- **约束**：`test_base_constraints` 覆盖唯一键、检查约束、主联系人部分唯一索引。
+- **幂等/种子**：`test_base_seed` 连续执行两次种子，计数不增长；CLI 拒绝生产环境。
+- **导入**：首次导入、重复导入不重复建行、结构错误零写入、联系人停用/回归、
+  并发同 `externalId`（两个并发请求合计 `imported=1`、`updated=1`，最终仅 1 家
+  供应商/1 个联系人）、过期快照跳过、认证已开启事务时复用导入。
+- **审计**：导入后 `audit.audit_event` 存在 `SUPPLIER_CREATED` 与
+  `SUPPLIER_IMPORTED`；API 测试覆盖越权拒绝审计。
+- **API**：供应商列表/详情/导入、基础数据 CRUD 与启停、汇率列表/详情/登记；
+  403/404/409/422/428、ETag/`If-Match`、problem+json、排序与分页。
+- **权限**：单元测试覆盖六项权限注册、角色扩展幂等与非法编码拒绝。
+
+## 6. 未解决问题与风险
+
+1. 未在本 worktree 内使用契约字面命令 `cd backend && uv run …` 执行验证（见第 4 节
+   环境说明）；结果来自同一依赖环境对 worktree 源码的运行。经理在具备完整依赖
+   缓存的环境可用契约命令复跑。
+2. 导入为整批单事务，大批量（上限 1000 行）会持有较多行锁；当前规模符合需求，
+   但超大数据量需要另行评估分批策略。
+3. `ALL_AUDIT` 角色可读全部组织的基础数据但不能写；若后续需要“审计管理员可写”，
+   属于需求变更。
+4. 汇率重复错误在极端并发下若回滚后仍查询不到冲突行，`existingId` 为随机 UUID，
+   仅影响错误详情展示，不影响 409 语义。
+5. 未实现供应商门户、附件上传、自动同步、通用幂等键、成本中心/项目/报价导入及
+   下游采购流程（按任务禁止范围排除）。
+6. 工作区存在非 Dev 产生的 `docs/delivery/SPEC-03-01/manifest.toml` 修改；本次实现
+   未编辑该文件，经理发布前需自行确认其内容与审批绑定。

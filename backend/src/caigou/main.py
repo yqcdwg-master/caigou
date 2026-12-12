@@ -10,6 +10,7 @@ from caigou.api.router import api_router
 from caigou.core.config import get_settings
 from caigou.core.logging import configure_logging
 from caigou.db.session import dispose_engine
+from caigou.platform.base import permissions as _base_permissions  # noqa: F401
 from caigou.platform.iam.auth import create_auth_provider
 
 

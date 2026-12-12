@@ -7,16 +7,21 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+import httpx
 import jwt
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from caigou.api.auth import (
     get_auth_provider,
+    get_current_principal,
     get_iam_repository,
     get_security_audit_sink,
 )
+from caigou.db.session import get_session
 from caigou.main import app
+from caigou.platform.iam.models import Organization
 from caigou.platform.iam.principal import Principal
 from caigou.platform.iam.providers.local import LocalAuthProvider
 from caigou.platform.iam.repository import (
@@ -378,6 +383,11 @@ def it_id() -> uuid.UUID:
 
 
 @pytest.fixture
+def org2_id() -> uuid.UUID:
+    return ORG2_ID
+
+
+@pytest.fixture
 def user_ids() -> dict[str, uuid.UUID]:
     return {
         "admin": ADMIN_ID,
@@ -472,3 +482,58 @@ def api_client(
         app.dependency_overrides.pop(get_auth_provider, None)
         app.dependency_overrides.pop(get_iam_repository, None)
         app.dependency_overrides.pop(get_security_audit_sink, None)
+
+
+@pytest.fixture
+async def base_session_factory(migrated_database: str) -> Any:
+    """为 SPEC-03 API 测试提供真实 PostgreSQL 会话，并写入开发组织。"""
+
+    engine = create_async_engine(migrated_database)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    async with factory() as session:
+        async with session.begin():
+            session.add_all(
+                [
+                    Organization(
+                        id=HQ_ID, code="ORG-HQ", name="总部", status="ACTIVE"
+                    ),
+                    Organization(
+                        id=ORG2_ID, code="ORG2", name="第二公司", status="ACTIVE"
+                    ),
+                ]
+            )
+    try:
+        yield factory
+    finally:
+        await engine.dispose()
+
+
+@pytest.fixture
+async def base_api_client(
+    base_session_factory: Any,
+    audit_sink: RecordingSecurityAuditSink,
+) -> Any:
+    async def override_session() -> Any:
+        async with base_session_factory() as session:
+            yield session
+
+    app.dependency_overrides[get_session] = override_session
+    app.dependency_overrides[get_security_audit_sink] = lambda: audit_sink
+    transport = httpx.ASGITransport(app=app)
+    try:
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://test"
+        ) as client:
+            yield client
+    finally:
+        app.dependency_overrides.pop(get_session, None)
+        app.dependency_overrides.pop(get_security_audit_sink, None)
+
+
+@pytest.fixture
+def as_principal() -> Iterator[Any]:
+    def _set(principal: Principal) -> None:
+        app.dependency_overrides[get_current_principal] = lambda: principal
+
+    yield _set
+    app.dependency_overrides.pop(get_current_principal, None)
