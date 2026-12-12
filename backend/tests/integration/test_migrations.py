@@ -12,12 +12,15 @@ from sqlalchemy.engine import make_url
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
 TEST_DATABASE_URL = os.environ.get("CAIGOU_TEST_DATABASE_URL", "")
-EXPECTED_REVISION = "20261212_0001"
+EXPECTED_REVISION = "20261212_0002"
 FOUNDATION_SCHEMAS = {"iam", "audit", "ops"}
 FOUNDATION_TABLES = {
     ("iam", "organization"),
     ("iam", "department"),
     ("iam", "app_user"),
+    ("iam", "role"),
+    ("iam", "user_role"),
+    ("iam", "role_permission"),
     ("audit", "audit_event"),
     ("ops", "idempotency_key"),
     ("ops", "outbox_event"),
