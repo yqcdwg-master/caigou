@@ -23,6 +23,10 @@ class ObjectStorage(Protocol):
         self, *, object_key: str, content_type: str, expires_in: int
     ) -> str: ...
 
+    async def create_download_url(
+        self, *, object_key: str, file_name: str, expires_in: int
+    ) -> str: ...
+
     async def stat(self, *, object_key: str) -> StoredObject: ...
 
     async def read_bytes(self, *, object_key: str) -> bytes: ...
@@ -71,6 +75,27 @@ class S3ObjectStorage:
             ))
 
         return cast(str, await asyncio.to_thread(_presign))
+
+    async def create_download_url(
+        self, *, object_key: str, file_name: str, expires_in: int
+    ) -> str:
+        disposition = _attachment_disposition(file_name)
+
+        def _presign() -> str:
+            return cast(
+                str,
+                self._client.generate_presigned_url(
+                    "get_object",
+                    Params={
+                        "Bucket": self._bucket,
+                        "Key": object_key,
+                        "ResponseContentDisposition": disposition,
+                    },
+                    ExpiresIn=expires_in,
+                ),
+            )
+
+        return await asyncio.to_thread(_presign)
 
     async def stat(self, *, object_key: str) -> StoredObject:
         def _head() -> Mapping[str, object]:
@@ -144,6 +169,14 @@ class InMemoryObjectStorage:
             f"?contentType={quote(content_type)}&expiresIn={expires_in}"
         )
 
+    async def create_download_url(
+        self, *, object_key: str, file_name: str, expires_in: int
+    ) -> str:
+        return (
+            f"https://storage.test/download/{quote(object_key)}"
+            f"?fileName={quote(file_name)}&expiresIn={expires_in}"
+        )
+
     async def stat(self, *, object_key: str) -> StoredObject:
         stored = self._objects.get(object_key)
         if stored is None:
@@ -166,6 +199,11 @@ class UnavailableObjectStorage:
 
     async def create_upload_url(
         self, *, object_key: str, content_type: str, expires_in: int
+    ) -> str:
+        raise StorageUnavailableError("对象存储未配置")
+
+    async def create_download_url(
+        self, *, object_key: str, file_name: str, expires_in: int
     ) -> str:
         raise StorageUnavailableError("对象存储未配置")
 
@@ -211,6 +249,11 @@ def create_object_storage(
         secret_access_key=secret_access_key,
         read_limit_bytes=max_upload_bytes,
     )
+
+
+def _attachment_disposition(file_name: str) -> str:
+    safe = file_name.replace("\r", "").replace("\n", "").replace('"', "")
+    return f"attachment; filename*=UTF-8''{quote(safe)}"
 
 
 def _is_not_found(exc: ClientError) -> bool:

@@ -2,7 +2,7 @@
 
 FastAPI + Pydantic v2 + SQLAlchemy 2.0 async + asyncpg + Alembic + PostgreSQL 16。
 
-覆盖 SPEC-00/01 工程基础、SPEC-02 IAM 数据面、SPEC-03 基础数据以及 SPEC-04 附件上传核心：OIDC 令牌校验、`Principal`、`GET /api/v1/me`、IAM 用户只读查询、数据范围与安全审计、附件上传意图与对象存储。业务申请、订单等 API 在后续 Spec 中增加。
+覆盖 SPEC-00/01 工程基础、SPEC-02 IAM 数据面、SPEC-03 基础数据以及 SPEC-04 附件平台（上传、绑定、下载、撤销）：OIDC 令牌校验、`Principal`、`GET /api/v1/me`、IAM 用户只读查询、数据范围与安全审计、附件上传意图与对象存储。业务申请、订单等 API 在后续 Spec 中增加。
 
 ## 前置条件
 
@@ -74,6 +74,10 @@ curl -s http://localhost:8000/api/v1/health/ready
 | `POST` | `/api/v1/attachments/upload-intents` | Bearer + `attachment:create` | 创建上传意图和短期上传 URL |
 | `POST` | `/api/v1/attachments/{id}/complete` | Bearer + `attachment:create` | 确认上传完成，校验大小/类型/文件头/SHA-256 |
 | `GET` | `/api/v1/attachments/{id}` | Bearer + `attachment:read` | 附件元数据；未绑定附件仅创建人可见 |
+| `POST` | `/api/v1/attachments/{id}/links` | Bearer + `attachment:link` | 绑定附件到业务对象，幂等且同角色冲突拒绝 |
+| `GET` | `/api/v1/attachments/{id}/links` | Bearer + `attachment:read` | 查询附件关联 |
+| `POST` | `/api/v1/attachments/{id}/download-url` | Bearer + `attachment:download` | 授权后签发短期下载地址 |
+| `POST` | `/api/v1/attachments/{id}/revoke` | Bearer + `attachment:revoke` | 撤销附件并保留元数据 |
 
 认证请求头：
 
@@ -109,6 +113,7 @@ Authorization: Bearer <token>
 | `CAIGOU_S3_BUCKET` | `caigou-attachments` | 附件存储桶；禁止公共读 |
 | `CAIGOU_S3_ACCESS_KEY_ID` / `CAIGOU_S3_SECRET_ACCESS_KEY` | 空 | 开发用 MinIO 凭据；生产使用 KMS/最小权限角色 |
 | `CAIGOU_ATTACHMENT_UPLOAD_URL_TTL_SECONDS` | `900` | 上传签名 URL 有效期 |
+| `CAIGOU_ATTACHMENT_DOWNLOAD_URL_TTL_SECONDS` | `300` | 下载签名 URL 有效期 |
 | `CAIGOU_ATTACHMENT_MAX_UPLOAD_BYTES` | `52428800` | 单文件大小上限（50 MB） |
 | `CAIGOU_FILE_SCANNER` | `structural` | `structural` 结构校验或 `external` 外部扫描引擎 |
 

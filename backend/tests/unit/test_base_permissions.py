@@ -42,12 +42,15 @@ def test_role_matrix_matches_approved_design() -> None:
         "fx_rate:register",
         "attachment:create",
         "attachment:read",
+        "attachment:link",
+        "attachment:download",
     }
     assert set(mapping["PURCHASE_MANAGER"]) == {
         "supplier:read",
         "base_data:read",
         "fx_rate:read",
         "attachment:read",
+        "attachment:download",
     }
     assert set(mapping["AUDITOR"]) == {
         "iam_user:read",
@@ -63,11 +66,25 @@ def test_role_matrix_matches_approved_design() -> None:
         "iam_role:manage",
         "base_data:read",
         "base_data:manage",
+        "attachment:revoke",
     }
     assert set(mapping["INTEGRATION"]) == {"supplier:import"}
-    assert set(mapping["APPLICANT"]) == {"attachment:create", "attachment:read"}
-    assert set(mapping["RECEIVER"]) == {"attachment:create", "attachment:read"}
-    assert set(mapping["FINANCE_CLERK"]) == {"attachment:read"}
+    assert set(mapping["APPLICANT"]) == {
+        "attachment:create",
+        "attachment:read",
+        "attachment:link",
+        "attachment:download",
+    }
+    assert set(mapping["RECEIVER"]) == {
+        "attachment:create",
+        "attachment:read",
+        "attachment:link",
+        "attachment:download",
+    }
+    assert set(mapping["FINANCE_CLERK"]) == {
+        "attachment:read",
+        "attachment:download",
+    }
 
 
 def test_repeated_role_extension_is_idempotent() -> None:

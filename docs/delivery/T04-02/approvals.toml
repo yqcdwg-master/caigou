@@ -1,0 +1,38 @@
+schema_version = 1
+task_id = "T04-02"
+
+[[event]]
+gate = "requirements"
+action = "approved"
+at = "2026-12-13T20:54:34+08:00"
+by = "user"
+recorded_by = "manager"
+statement = "确认需求"
+artifacts = ["requirements.md"]
+artifact_sha256 = ["8aca54b310e287566cd9e09293f542c728a1feddfb607a82422c3db9a70c5c27"]
+commit_sha = ""
+reason = ""
+
+[[event]]
+gate = "design"
+action = "approved"
+at = "2026-12-13T21:10:40+08:00"
+by = "user"
+recorded_by = "manager"
+statement = "确认技术方案"
+artifacts = ["design.md"]
+artifact_sha256 = ["fdb4686b2fb63ac54d48778d23fbca3f868d999533981f4f9e4739e19a4eef03"]
+commit_sha = ""
+reason = ""
+
+[[event]]
+gate = "release"
+action = "approved"
+at = "2026-12-13T21:33:07+08:00"
+by = "user"
+recorded_by = "manager"
+statement = "批准上线"
+artifacts = ["test-report.md", "release.md"]
+artifact_sha256 = ["242744e3a4a15dc770c9328a5e0b26e79cb150248dde311fe494dac9bce0ff4e", "d4a9abd1c710ea7798f96c7d070e554e66de292251aec00d47c177c1f38a5098"]
+commit_sha = "585b443b028e896b47e8099d51e6f032d285246b"
+reason = ""
