@@ -2,7 +2,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | v1.1 |
+| 文档版本 | v1.2 |
 | 生效日期 | 2026-12-13 |
 | 适用对象 | Codex 开发经理；PM/TL/Dev/QA Claude Code 员工；仓库管理员 |
 | 上游 | [Spec 驱动开发任务拆分](../07-Spec驱动开发任务拆分.md)、[SPEC-02 执行任务](../specs/SPEC-02-iam-and-data-scope/tasks.md)、[任务桥说明](../../tools/agent_bridge/README.md) |
@@ -44,7 +44,7 @@
 | CI 通过到发出审批申请 | 5 分钟 |
 | 用户批准到完成合并 | 15 分钟 |
 
-时间目标是拆分和预警信号，不是跳过验证的理由。迁移演练、真实 PostgreSQL 并发测试等必要工作可超过单项目标，但经理必须在任务契约或交付记录中说明原因。
+时间目标是拆分和预警信号，不是跳过验证的理由。迁移演练、真实 PostgreSQL 并发测试等必要工作可超过单项目标，但经理必须在任务契约或交付记录中说明原因，并写明超限项、实际用时和为何不能拆分；例外不得成为常态。拆分判定与五项触发条件见 §3.1。
 
 ## 2. 角色与边界
 
@@ -85,7 +85,9 @@ Codex 是开发经理。PM、TL、Dev、QA 是四个独立的 Claude Code 员工
 - 同时需要数据库迁移、后端 API、前端页面和大规模回归，且任意一部分可单独交付。
 - 无法在一个审批周期内完成“实现 → 审查 → 测试 → 审批包”闭环。
 
-拆分后的任务仍遵循一任务、一分支、一 PR、一交付目录；禁止多个 TASK-ID 共用分支或交付目录。
+拆分证据必须写入 `tasks.md` 和任务契约，至少包含：命中的触发条件、拆分后的 `TASK-ID` 列表、各自范围与预期变更文件数。拆分必须在创建任务契约前完成，禁止“先开工再补拆”。
+
+拆分后的任务仍遵循一任务、一分支、一 PR、一交付目录；禁止多个 TASK-ID 共用分支或交付目录。历史上的 `SPEC-03-01` 只作为验证记录，不作为任务包大小的先例。
 
 ### 3.2 任务契约
 
@@ -97,7 +99,8 @@ Codex 是开发经理。PM、TL、Dev、QA 是四个独立的 Claude Code 员工
 - 正文必须包含：背景、目标、必读、交付物、禁止事项、验证、报告格式。
 - 范围、验收标准、允许路径或技术边界变化时提升 `revision` 并记录原因；角色变化必须新建 `TASK-ID`。
 - 仅因会话中断、预算耗尽或同一范围内继续写证据而恢复 job，不提升 `revision`；保持契约不变，
-  使用 `--resume-session-id` 或同 revision 的续作契约。
+  使用 `--resume-session-id` 或同 revision 的续作契约。报告必须记录“续作原因”和“上一会话完成到哪一步”，
+  统一口径见 §5.0。
 - `verification` 必须是 bridge 可执行的非交互命令：不使用 `!` 否定前缀、复杂管道、
   重定向、交互式命令或依赖当前终端的隐式环境。需要否定断言时使用 `python3 -c` 或 `test`。
 - `verification` 按“快速静态检查 → 定向测试 → 全量门禁”排序；单条命令默认不超过 5 分钟，
@@ -106,8 +109,10 @@ Codex 是开发经理。PM、TL、Dev、QA 是四个独立的 Claude Code 员工
 
 ### 3.3 分支与交付
 
-- 每任务一个分支：`task/<TASK-ID>`，从 `main` 创建。
-- 每任务一个 Draft PR，目标分支为 `main`。
+- 每任务一个分支：`task/<TASK-ID>`，从 `main` 创建。分支与 Draft PR 骨架在阶段 0 创建，见 §5.1；
+  PM/TL 产物提交到该分支，`requirements`/`design` 审批绑定当时的精确 head。
+- 每任务一个 Draft PR，目标分支为 `main`。阶段 0 由经理创建骨架并保持 Draft；实现提交和 PR 状态维护仍归 Dev，
+  经理不得代替 Dev 实现或标记 Ready。
 - 每任务一个交付目录：`docs/delivery/<TASK-ID>/`，至少包含：
 
 ```text
@@ -150,26 +155,40 @@ approvals.toml
 
 ### 4.1 请求审批的前置条件
 
-- `requirements`：没有会改变范围或验收标准的阻塞开放问题；AC 可逐条测试；用户能在一次阅读内判断是否同意。
-- `design`：没有未决技术问题；迁移、权限、并发、测试稳定性和回滚路径已给出；实现切片和变更文件估算未超限。
-- `release`：`H1` 已冻结；四个必需 checks 在 `H1` 上全部为 `SUCCESS`；无已知 flaky test；
-  测试报告和发布清单哈希已固定；经理已完成独立验证。
+三个 gate 统一使用“审批绑定精确 head + 产物哈希已固定 + 经理独立验证”的口径。精确 head 指 Draft PR 当前
+head commit；审批申请必须附该 head 的短 SHA。
+
+| Gate | 精确 head 上必须满足 |
+| --- | --- |
+| `requirements` | 含 `requirements.md` 的 commit 为精确 head；`backend`、`frontend`、`agent-bridge` 三个代码 checks 为 `SUCCESS`；`delivery-gate` 处于**预期的未就绪失败**，即仅因 manifest 未到 release-ready、材料或前序 gate 未齐而失败，不得混入其他错误；无 pending、无失败待重跑、无已知 flaky；产物哈希已固定；经理已独立验证。 |
+| `design` | 同上，绑定产物为 `design.md`。 |
+| `release` | `H1` 已冻结；四个必需 checks（`backend`、`frontend`、`agent-bridge`、`delivery-gate`）在 `H1` 上全部为 `SUCCESS`；无已知 flaky test；测试报告和发布清单哈希已固定；经理已独立验证并运行 `run-release-check`。 |
+
+`delivery-gate` 的阶段语义：它要求 manifest 处于 `RELEASE_APPROVED`/`MERGED` 且全部材料与三个 gate 已批准，
+因此在 `requirements`/`design` 阶段必然未就绪。前两个 gate 只要求该失败是“预期的未就绪失败”，不得把其他
+错误当作预期；`release` 阶段才要求四 checks 全绿。若未来要求任一 gate 四个 checks 全部 `SUCCESS`，必须先
+改造 `delivery-gate` 的 gate-aware 模式，不能在本手册内放宽或字面执行。
+
 - CI 正在运行、失败、等待重跑或存在未解决审查意见时，禁止请求审批，也禁止要求用户“先批准、后修复”。
-- 审批后只能追加 `approvals.toml`/`manifest.toml` 元数据提交 `H2`。不得修改代码、测试、报告或发布清单来“顺手修正”。
+- 审批绑定产物哈希；`release` 另绑定代码提交 `H1`。审批后只能追加 `approvals.toml`/`manifest.toml` 元数据提交 `H2`；
+  不得修改代码、测试、报告或发布清单来“顺手修正”。
+- SPEC-03 反例保留：2 次 `frontend` CI 失败、1 次 `release` 审批因测试修复而失效，均说明审批前必须完成精确 head 检查。
 
 ### 4.2 审批申请包
 
 每次审批请求应控制在 12 行以内，固定包含：
 
 1. `TASK-ID`、当前 revision 和审批 gate。
-2. 绑定产物名与 SHA-256 前 12 位；release gate 另附 `H1` 短 SHA。
+2. 绑定产物名与 SHA-256 前 12 位；三个 gate 均附精确 head 短 SHA，release gate 另附 `H1` 短 SHA。
 3. `git diff --stat` 摘要和 AC 覆盖结论。
-4. 实际执行的测试/迁移/CI 结果；release gate 必须列出四个 checks 均为 `SUCCESS`。
+4. 实际执行的测试/迁移/CI 结果；release gate 必须列出四个 checks 均为 `SUCCESS`，前两个 gate 列出三个代码
+   checks 与 `delivery-gate` 的预期未就绪状态。
 5. 剩余风险、明确的非目标和回滚方式。
 6. 一句明确的请求，例如：“如同意请回复 `批准上线`。”
 
-审批包应由经理在 CI 转绿后 5 分钟内发出。用户批准后直接进入 `H2 → checks → merge`，
-不得在同一阶段再新增说明性改动。
+审批包应由经理在适用 checks 转绿后 5 分钟内发出；超过 5 分钟需说明原因。员工必须在预计用时 80% 前停止
+扩展实现或测试，最后 20% 用于写报告、核对 diff 和整理证据；80% 节点适用于 PM/TL/Dev/QA 全部角色，
+统一口径见 §5.0。用户批准后直接进入 `H2 → checks → merge`，不得在同一阶段再新增说明性改动。
 
 ## 5. 端到端流程
 
@@ -181,8 +200,14 @@ approvals.toml
   同一文件或同一交付目录不得并行。
 - 阶段交接以磁盘产物为准，不以员工口头总结为准。产物未落盘、验证未执行或 commit 不明确时，
   交接无效。
-- 员工应在预计用时的 80% 前停止扩展实现，保留最后 20% 写报告、核对 diff 和发布证据。
-- 同一失败现象连续两次修复无效时，停止继续尝试；记录两次假设和证据，回到最小复现或拆任务。
+- **80% 收口**：员工必须在预计用时的 80% 前停止扩展实现或测试，保留最后 20% 写报告、核对 diff 和发布证据；
+  不得把补证据留给下一次独立会话。80% 节点适用于 PM/TL/Dev/QA 全部角色。
+- **同一 revision 续作**：因预算耗尽、会话中断或证据未写完而恢复时，若范围、AC、允许路径和技术边界均未变化，
+  必须保持 revision 不变并使用 `--resume-session-id` 或同 revision 续作；报告必须记录“续作原因”和
+  “上一会话完成到哪一步”，不得为补证据另开业务 revision，也不得降低证据要求。
+- **revision 提升**：范围、AC、允许路径或技术边界变化时提升 revision 并记录原因；角色变化必须新建 `TASK-ID`。
+- **两次无效停止**：同一失败现象连续两次修复无效时，禁止第三次盲试；必须改为最小复现、缩小范围、拆任务或
+  重新设计测试策略，并在报告中记录两次假设与证据。
 - 经理按 5～10 分钟间隔查看 job；超过 15 分钟无新事件时检查日志，超过 45 分钟未完成时评估是否拆分或取消。
 
 ### 5.1 阶段 0：立项与任务契约
@@ -192,10 +217,12 @@ approvals.toml
 3. 分配 `TASK-ID`，从模板创建任务契约，填写元数据和正文。
 4. 在契约中写清角色边界、允许路径、禁止路径、依赖、工具白名单、超时和验证命令。
 5. 创建 `docs/delivery/<TASK-ID>/manifest.toml`，状态为 `DRAFT`；创建 `approvals.toml`，三个 gate 均为 `pending`。
-6. 用 `tomllib` 校验契约元数据，检查路径语义和依赖；校验命令见附录 A。
-7. 运行 `bridge.py doctor --json`，确认 Git、gh、Claude CLI、Python、worktree 根和 `.agent-bridge/` 均正常。
-8. 确认主 worktree 干净，记录 `origin/main` base SHA；预检所有 `verification` 命令的语法和预期耗时。
-9. 通过 bridge 提交 PM 任务，记录 job ID 到 `manifest.toml` 的 `bridge_job_ids`。
+6. 从 `main` 创建 `task/<TASK-ID>` 分支并打开目标为 `main` 的 Draft PR 骨架，把分支名、PR 编号和 URL 写入 manifest；
+   PR 保持 Draft。后续 PM/TL 产物提交到该分支，Dev 使用同一分支和 PR 实现，经理不得代替 Dev 实现或标记 Ready。
+7. 用 `tomllib` 校验契约元数据，检查路径语义和依赖；校验命令见附录 A。
+8. 运行 `bridge.py doctor --json`，确认 Git、gh、Claude CLI、Python、worktree 根和 `.agent-bridge/` 均正常。
+9. 确认主 worktree 干净，记录 `origin/main` base SHA；用 bridge 同一解析器预检所有 `verification` 命令的语法和预期耗时。
+10. 通过 bridge 提交 PM 任务，记录 job ID 到 `manifest.toml` 的 `bridge_job_ids`。
 
 若 bridge 不可用，停止分派并先修复 bridge。不得绕过 bridge 直接实现产品代码。
 
@@ -212,7 +239,7 @@ approvals.toml
 3. PM 不得写接口字段、数据库表、技术选型、代码或测试实现；这些问题留给 TL。
 4. 会改变范围或 AC 的开放问题必须在需求审批前关闭；仅影响后续任务的选项列为“范围外/非目标”，不能带入设计阶段等待决定。
 5. 经理检查需求是否完整、可测试、无范围膨胀，并把必要的开放问题一次性交用户澄清，避免逐轮追问。
-6. 经理按 §4.2 发出 `确认需求` 申请包。
+6. 经理先按 §4.1 确认精确 head 的 checks、产物哈希和独立验证均已就绪，再按 §4.2 发出 `确认需求` 申请包。
 7. 用户明确确认后，经理立即计算 `requirements.md` 的 SHA-256，向 `approvals.toml` 追加 `requirements` approved 事件，把 manifest 状态改为 `REQUIREMENTS_APPROVED`。
 8. 用户要求修改时，PM 只修改受影响章节；范围或 AC 变化时提升 revision。未确认前不得启动 TL 设计。
 
@@ -237,7 +264,7 @@ approvals.toml
    不打开不必要的 DatePicker 弹层，不使用固定 `sleep`、跳测试或放大超时来掩盖慢交互。
 6. 经理检查方案是否覆盖需求、边界是否清楚、迁移和回滚是否可执行，并按 §3.1 复核切片大小；
    方案超出任务包上限时，经理拆分 TASK-ID，而不是要求 Dev 在一个会话内完成。
-7. 经理按 §4.2 发出 `确认技术方案` 申请包。
+7. 经理先按 §4.1 确认精确 head 的 checks、产物哈希和独立验证均已就绪，再按 §4.2 发出 `确认技术方案` 申请包。
 8. 用户明确确认后，经理计算 `design.md` 的 SHA-256，追加 `design` approved 事件，把 manifest 状态改为 `DESIGN_APPROVED`。
 9. 方案后续变化时，必须使 `design` 和 `release` 审批失效，并重新确认。
 
@@ -248,7 +275,8 @@ approvals.toml
    - 禁止路径包含需求、设计、其他角色产物、`manifest.toml`、`approvals.toml`、`.github/`、`tools/agent_bridge/`、`main` 写操作。
    - 工具白名单只授予读取、编辑、运行测试和发布任务分支所需命令。
    - 任务包按 §3.1 控制在 30 分钟目标内；迁移、后端 API、前端页面或大规模回归不应压进一个 Dev job。
-2. Dev 从 `main` 创建 `task/<TASK-ID>` 分支，按已批准方案实现代码和单元测试。
+2. Dev 使用阶段 0 已创建的 `task/<TASK-ID>` 分支和 Draft PR，按已批准方案实现代码和单元测试；
+   不再重复从 `main` 创建分支，实现提交和 PR 状态维护归 Dev。
 3. Dev 开发时先运行受影响的定向测试，只在交接前运行一次完整门禁；不得每改一个文件就重复跑全量套件。
 4. Dev 实际运行契约中的 `verification`，在 `implementation.md` 记录修改文件、验证结果、与方案的偏差和风险。
    到预计用时的 80% 时停止扩展实现，优先完成证据和交接。
@@ -355,16 +383,16 @@ approvals.toml
 （只允许相等或紧邻的元数据提交），禁止合并；回到相应阶段返工。新 commit 必须
 重新审查、测试和审批。
 
-快速收尾失败处理：
+快速收尾失败处理（四类异常的标准恢复路径见 §6.5）：
 
-- `merge-delivery` 返回非零时，禁止直接重试。先运行 `gh pr view` 和 `git fetch origin`：
+- `merge-delivery` 返回非零时，禁止直接重试 merge，也禁止改写本地 `main`。先运行 `gh pr view` 和 `git fetch origin`：
   PR 已 `MERGED` 时，说明合并已成功，只需补齐 bridge/manifest 的合并与清理记录，
   并把原因写入 `merge_reconciliation`；PR 仍 `OPEN` 时才排查门禁或网络。
-- `git ls-remote` 超时但 `gh` 可用时，用 `gh api` 核对并删除远端引用；不得因一个网络命令超时
-  反复阻塞收尾。
-- 当前 bridge 的 `cleanup-delivery` 会删除 worktree；删除后不要再运行 `delivery-status`，
-  以免 bridge 在已删除路径补建占位文档。收尾后的审计读取使用
-  `.agent-bridge/deliveries/<TASK-ID>/delivery.json`。
+- `git ls-remote` 或远端分支删除超时但 `gh` 可用时，禁止反复重试同一网络命令或跳过远端清理；
+  改用 `gh api` 核对并删除远端引用，并记录 `remote_method`。
+- 当前 bridge 的 `cleanup-delivery` 会删除 worktree；清理后禁止再运行 `delivery-status`，
+  以免 bridge 在已删除路径补建占位文档。收尾后的审计使用清理前快照和
+  `.agent-bridge/deliveries/<TASK-ID>/delivery.json`，并单独修复 bridge。
 - `cleanup-delivery` 必须是最后一步；清理结果写入 bridge 记录，并核对本地分支、远端引用和 worktree 均不存在。
 
 ## 6. Bridge 操作规范
@@ -377,7 +405,8 @@ approvals.toml
 - Claude Code CLI 可用；bridge 的 `status`/`list` 能正常返回。
 - 每个任务开始前运行 `bridge.py doctor --json`，并记录失败项；不得在已知工具不可用时继续分派。
 - 确认主 worktree 干净、`origin/main` 可读取、没有遗留的活动交付或超时 worktree。
-- 用 bridge 同一命令解析器预检 `verification`；复杂 shell 语法会直接失败，不能等到合并前才发现。
+- 必须用 bridge 同一命令解析器预检全部 `verification`；预检失败不得分派。复杂 shell 语法会直接失败，
+  不能等到合并前才发现；否定断言用 `python3 -c` 或 `test` 改写。
 
 ### 6.2 提交任务
 
@@ -446,14 +475,16 @@ $PY tools/agent_bridge/bridge.py wait TASK-YYYYMMDD-HHMMSS-abcdef --timeout 60
 
 ### 6.5 工具异常快速恢复
 
-| 现象 | 快速处理 |
-| --- | --- |
-| `verification` 含 `!`、复杂管道或重定向失败 | 改成 bridge 支持的 argv/`&&`/`cd` 形式；否定断言用 `python3 -c`，不要换到普通 shell 绕过门禁 |
-| `git ls-remote` 或远端分支删除超时 | 用 `gh api` 读取/删除 `git/ref/heads/task/<TASK-ID>`；记录 `remote_method` |
-| 合并后 `gh` 返回非零 | 先查 PR 是否 `MERGED`；已合并则补记录，不重试 merge，也不改写 `main` |
-| `cleanup-delivery` 后状态读取出现 `DRAFT` 或空 gate | 说明 bridge 在已删除 worktree 补建了占位文档；停止继续调用 `delivery-status`，按收尾前快照和 `delivery.json` 审计，并单独修复 bridge |
-| job 在写证据前预算耗尽 | 同 revision 恢复同一角色会话，只补证据和验证；不得把补文档拆成新的业务 revision |
-| CI 因同一测试再次失败 | 先判断是否为测试确定性缺陷；修复交互并连续复跑，不得只 rerun 或提高 timeout |
+四类异常的“禁止 / 允许 / 记录”口径如下。禁止动作不得以效率或收尾为由放宽。
+
+| 现象 | 禁止 | 允许 | 记录 |
+| --- | --- | --- | --- |
+| `verification` 含 `!`、复杂管道或重定向 | 换普通 shell 绕过门禁；把失败解释为环境问题 | 改写为 bridge 支持的 argv/`&&`/`cd` 形式；否定断言用 `python3 -c` 或 `test`；重新预检 | 失败命令与改写后的命令 |
+| `merge-delivery` 返回非零 | 直接重试 merge；改写本地 `main` | 先 `gh pr view` 与 `git fetch origin`；PR 已 `MERGED` 只补 bridge/manifest 记录；仍 `OPEN` 才排查门禁或网络 | `merge_reconciliation` |
+| `git ls-remote` 或远端分支删除超时 | 反复重试同一网络命令；跳过远端清理 | 用 `gh api` 读取/删除 `git/ref/heads/task/<TASK-ID>`；记录所用通道 | `remote_method` |
+| `cleanup-delivery` 后状态读取异常 | 清理后继续运行 `delivery-status`；让 bridge 补建占位文档 | `cleanup-delivery` 作为最后一步；审计使用清理前快照与 `.agent-bridge/deliveries/<TASK-ID>/delivery.json`；单独修复 bridge | 清理前快照与异常现象 |
+
+job 写证据前预算耗尽按 §5.0 同 revision 续作；CI 因同一测试再次失败按 §5.6 与 §11 修复确定性，不得只 rerun 或放大 timeout。
 
 ## 7. 分支保护与合并
 
@@ -628,12 +659,14 @@ Linux 使用 `sha256sum <file>`。
 - [x] SPEC-03-01 已完整走通 PM → TL → Dev → TL 审查 → QA → 用户 `批准上线`
   → `run-release-check` → squash merge → dry-run，并完成时效复盘。
 - [x] v1.1 增加任务切片上限、CI 绿后审批、审批申请包、同 revision 续作和快速收尾规则。
+- [x] v1.2 统一三个 gate 的精确 head 检查口径，阶段 0 创建任务分支与 Draft PR 骨架，80% 收口、同 revision
+  续作和两次无效停止集中到 §5.0，四类 bridge 异常改为“禁止/允许/记录”表，附录 C 补充数据来源。
 - [ ] 仓库分支保护已由经理在真实仓库执行 `protect-main`，管理员同样受约束。
 - [ ] 下一个任务按 `tasks.md` 的 `T03-xx` 切片执行，验证 1.5 人日/20 文件/60 分钟任务包上限有效。
 - [ ] 修复 bridge 的 `cleanup-delivery` 后置状态读取缺陷，并补充回归测试。
 
 SPEC-03 证明完整链路可以执行，也暴露了“Spec 级超大任务、审批后才发现 flaky CI、
-证据冒烟后另开会话、收尾工具二次写状态”等问题。v1.1 规则立即生效；下一任务用于验证
+证据冒烟后另开会话、收尾工具二次写状态”等问题。v1.2 规则立即生效；下一任务用于验证
 拆片和快速闭环效果，不能把 SPEC-03 的执行时间当作正常基线。
 
 真实 GitHub 侧仍需确认分支保护已由经理执行 `protect-main`，四个必需 checks 实际生效。
@@ -731,9 +764,13 @@ PY
 复盘日期：2026-12-13。数据来源：`.agent-bridge/deliveries/SPEC-03-01/delivery.json`、
 bridge job `status.json`、PR #6、CI run 与合并提交。
 
+数据来源口径：本 worktree 无法读取 `.agent-bridge/deliveries/SPEC-03-01/delivery.json`，因此下列数据以已入库的
+[`SPEC-03-01/test-report.md`](../delivery/SPEC-03-01/test-report.md) revision 13 和本附录既有记录为准；
+不得凭推测补数。若需逐 job 精确时长，由经理在可访问 bridge 数据的环境中补充核对。
+
 | 指标 | 实际 |
 | --- | --- |
-| bridge job 数 | 13 |
+| bridge job 数 | 13 个 bridge job |
 | 纯 agent 执行时长 | 约 118 分钟 |
 | 角色分布 | Dev 59.7m、QA 31.5m、TL 23.9m、PM 2.9m |
 | 交付规模 | 相对于基线约 73 个文件、13,533 行新增 |
@@ -741,9 +778,9 @@ bridge job `status.json`、PR #6、CI run 与合并提交。
 | 审批 | 1 次 `release` 审批因测试修复失效，重新请求用户批准 |
 | 等待 | 首次 QA 结束到恢复 QA 约 8 小时 54 分；不计入 agent 执行时长 |
 
-主要耗时原因与 v1.1 对策：
+主要耗时原因与 v1.2 对策：
 
-| 原因 | 证据 | v1.1 对策 |
+| 原因 | 证据 | v1.2 对策 |
 | --- | --- | --- |
 | 一个 Spec 被压成一个超大任务 | 73 个文件、9 条 AC、后端/前端/迁移/回归全在同一交付 | §3.1 强制按 `T03-xx` 切片，设置 1.5 人日、20 文件、12 AC、60 分钟上限 |
 | 首次实现后才发现并发丢失更新 | TL 首审 `PASS` 后发现编辑/启停并发错误，额外一轮 Dev 和 TL 复审 | §5.3 要求写出并发不变量与负例测试；§5.5 将并发证据列为必审 |
