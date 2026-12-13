@@ -147,6 +147,43 @@ describe('AuditEventsPage', () => {
     expect(screen.getByText('audit-denied-trace')).toBeInTheDocument();
   });
 
+  it('非法游标报错时保留上一页结果', async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get(/\/api\/v1\/audit-events$/, ({ request }) => {
+        const url = new URL(request.url);
+        if (url.searchParams.get('cursor') === 'invalid-cursor') {
+          return HttpResponse.json(
+            {
+              type: 'about:blank',
+              title: '游标无效',
+              status: 422,
+              code: 'VALIDATION_FAILED',
+              detail: '分页游标无效，请重新查询。',
+              traceId: 'invalid-cursor-trace',
+            },
+            {
+              status: 422,
+              headers: { 'Content-Type': 'application/problem+json' },
+            },
+          );
+        }
+        return HttpResponse.json({
+          data: [firstEvent],
+          page: { nextCursor: 'invalid-cursor' },
+        });
+      }),
+    );
+
+    renderPage();
+    expect(await screen.findByText('attachment.revoked')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '下一页' }));
+
+    expect(await screen.findByText('VALIDATION_FAILED')).toBeInTheDocument();
+    expect(screen.getByText('invalid-cursor-trace')).toBeInTheDocument();
+    expect(screen.getByText('attachment.revoked')).toBeInTheDocument();
+  });
+
   it('导出使用已应用筛选而非尚未提交的表单值', async () => {
     const user = userEvent.setup();
     let exportUrl: URL | undefined;

@@ -10,7 +10,7 @@ import {
   Typography,
 } from 'antd';
 import type { TableProps } from 'antd';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import {
   exportAuditEvents,
@@ -93,6 +93,7 @@ function unknownError(cause: unknown): ApiError {
 
 export function AuditEventsPage() {
   const { allowedActions } = useSession();
+  const queryClient = useQueryClient();
   const [form, setForm] = useState<AuditFormValues>({ ...EMPTY_FORM });
   const [applied, setApplied] = useState<AuditEventQuery>({});
   const [cursor, setCursor] = useState<string | null>(null);
@@ -103,12 +104,24 @@ export function AuditEventsPage() {
 
   const query = useQuery<AuditEventList, ApiError>({
     queryKey: ['audit-events', applied, cursor],
+    placeholderData: keepPreviousData,
     queryFn: () =>
       listAuditEvents({
         ...applied,
         cursor: cursor ?? undefined,
       }),
   });
+
+  const previousCursor = cursorHistory.at(-1) ?? null;
+  const fallbackPage =
+    query.isError
+      ? queryClient.getQueryData<AuditEventList>([
+          'audit-events',
+          applied,
+          previousCursor,
+        ])
+      : undefined;
+  const visiblePage = query.data ?? fallbackPage;
 
   function applyFilters(): void {
     setApplied(formToQuery(form));
@@ -140,13 +153,11 @@ export function AuditEventsPage() {
   }
 
   function previousPage(): void {
-    setCursorHistory((history) => {
-      if (history.length === 0) {
-        return history;
-      }
-      setCursor(history[history.length - 1]);
-      return history.slice(0, -1);
-    });
+    if (cursorHistory.length === 0) {
+      return;
+    }
+    setCursor(cursorHistory[cursorHistory.length - 1]);
+    setCursorHistory((history) => history.slice(0, -1));
   }
 
   async function handleExport(): Promise<void> {
@@ -298,8 +309,8 @@ export function AuditEventsPage() {
         <Table<AuditEvent>
           rowKey="id"
           columns={columns}
-          dataSource={query.data?.data ?? []}
-          loading={query.isPending}
+          dataSource={visiblePage?.data ?? []}
+          loading={query.isFetching}
           pagination={false}
           locale={{ emptyText: '没有符合条件的审计记录' }}
         />

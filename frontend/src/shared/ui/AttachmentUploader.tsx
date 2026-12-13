@@ -65,6 +65,10 @@ export function AttachmentUploader({
   const [stage, setStage] = useState<AttachmentUploadStage>('idle');
   const [submitting, setSubmitting] = useState(false);
   const [fileName, setFileName] = useState('');
+  const [fileDetails, setFileDetails] = useState<{
+    contentType: string;
+    sizeBytes: number;
+  } | null>(null);
   const [attachment, setAttachment] = useState<Attachment | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
 
@@ -84,6 +88,10 @@ export function AttachmentUploader({
     submittingRef.current = true;
     setSubmitting(true);
     setFileName(file.name);
+    setFileDetails({
+      contentType: file.type || '未知类型',
+      sizeBytes: file.size,
+    });
     setAttachment(null);
     setError(null);
     setStage('hashing');
@@ -158,6 +166,11 @@ export function AttachmentUploader({
             选择文件并上传
           </Button>
           {fileName ? <Typography.Text>{fileName}</Typography.Text> : null}
+          {fileDetails ? (
+            <Typography.Text type="secondary">
+              {fileDetails.contentType} / {fileDetails.sizeBytes} 字节
+            </Typography.Text>
+          ) : null}
           <Tag color={stage === 'error' ? 'error' : stage === 'complete' ? 'success' : 'processing'}>
             {statusText(stage)}
           </Tag>

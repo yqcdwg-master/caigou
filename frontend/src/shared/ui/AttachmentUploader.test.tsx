@@ -106,6 +106,7 @@ describe('AttachmentUploader', () => {
     );
 
     expect(await screen.findByText('规格书.pdf 已上传')).toBeInTheDocument();
+    expect(screen.getByText('application/pdf / 3 字节')).toBeInTheDocument();
     expect(screen.getByText(/CLEAN \/ CLEAN/)).toBeInTheDocument();
     expect(requests).toEqual(['intent', 'upload', 'complete']);
     expect(intentBody).toMatchObject({
@@ -149,26 +150,33 @@ describe('AttachmentUploader', () => {
   it('上传进行中忽略第二个文件事件', async () => {
     const user = userEvent.setup();
     let intentCalls = 0;
+    let resolveIntent: (response: Response) => void = () => undefined;
+    const intentGate = new Promise<Response>((resolve) => {
+      resolveIntent = resolve;
+    });
     server.use(
       http.post(/\/api\/v1\/attachments\/upload-intents$/, async () => {
         intentCalls += 1;
-        await new Promise((resolve) => setTimeout(resolve, 30));
-        return HttpResponse.json(
-          {
-            id: 'attachment-1',
-            uploadUrl: 'http://storage.test/upload',
-          },
-          { status: 201 },
-        );
+        return intentGate;
       }),
     );
 
     render(<AttachmentUploader orgId="org-1" />);
     const input = screen.getByLabelText('选择附件');
     const first = user.upload(input, new File(['one'], 'one.pdf', { type: 'application/pdf' }));
-    const second = user.upload(input, new File(['two'], 'two.pdf', { type: 'application/pdf' }));
-    await Promise.all([first, second]);
-
     await waitFor(() => expect(intentCalls).toBe(1));
+    const second = user.upload(input, new File(['two'], 'two.pdf', { type: 'application/pdf' }));
+    await second;
+    expect(intentCalls).toBe(1);
+    resolveIntent(
+      HttpResponse.json(
+        {
+          id: 'attachment-1',
+          uploadUrl: null,
+        },
+        { status: 201 },
+      ),
+    );
+    await first;
   });
 });
