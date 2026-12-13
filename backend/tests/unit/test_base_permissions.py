@@ -3,6 +3,7 @@ from __future__ import annotations
 import pytest
 
 from caigou.platform.base import permissions as base_permissions
+from caigou.platform.doc import permissions as doc_permissions  # noqa: F401
 from caigou.platform.iam.permissions import (
     InvalidPermissionCodeError,
     PermissionRegistryError,
@@ -39,17 +40,21 @@ def test_role_matrix_matches_approved_design() -> None:
         "base_data:read",
         "fx_rate:read",
         "fx_rate:register",
+        "attachment:create",
+        "attachment:read",
     }
     assert set(mapping["PURCHASE_MANAGER"]) == {
         "supplier:read",
         "base_data:read",
         "fx_rate:read",
+        "attachment:read",
     }
     assert set(mapping["AUDITOR"]) == {
         "iam_user:read",
         "supplier:read",
         "base_data:read",
         "fx_rate:read",
+        "attachment:read",
     }
     assert set(mapping["ADMIN"]) == {
         "iam_user:read",
@@ -60,9 +65,9 @@ def test_role_matrix_matches_approved_design() -> None:
         "base_data:manage",
     }
     assert set(mapping["INTEGRATION"]) == {"supplier:import"}
-    assert mapping["APPLICANT"] == ()
-    assert mapping["RECEIVER"] == ()
-    assert mapping["FINANCE_CLERK"] == ()
+    assert set(mapping["APPLICANT"]) == {"attachment:create", "attachment:read"}
+    assert set(mapping["RECEIVER"]) == {"attachment:create", "attachment:read"}
+    assert set(mapping["FINANCE_CLERK"]) == {"attachment:read"}
 
 
 def test_repeated_role_extension_is_idempotent() -> None:

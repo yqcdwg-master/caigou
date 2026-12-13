@@ -12,8 +12,8 @@ from sqlalchemy.engine import make_url
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
 TEST_DATABASE_URL = os.environ.get("CAIGOU_TEST_DATABASE_URL", "")
-EXPECTED_REVISION = "20261212_0003"
-FOUNDATION_SCHEMAS = {"iam", "audit", "ops", "base"}
+EXPECTED_REVISION = "20261213_0004"
+FOUNDATION_SCHEMAS = {"iam", "audit", "ops", "base", "doc"}
 FOUNDATION_TABLES = {
     ("iam", "organization"),
     ("iam", "department"),
@@ -31,6 +31,8 @@ FOUNDATION_TABLES = {
     ("base", "supplier"),
     ("base", "supplier_contact"),
     ("base", "fx_rate_reference"),
+    ("doc", "attachment"),
+    ("doc", "file_scan"),
 }
 
 pytestmark = pytest.mark.integration

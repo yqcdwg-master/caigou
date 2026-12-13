@@ -29,7 +29,7 @@ os.environ.setdefault("CAIGOU_AUTH_CLOCK_SKEW_SECONDS", "0")
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 TEST_DATABASE_URL = os.environ.get("CAIGOU_TEST_DATABASE_URL", "")
-FOUNDATION_SCHEMAS = ("audit", "base", "iam", "ops")
+FOUNDATION_SCHEMAS = ("audit", "base", "doc", "iam", "ops")
 
 CompletedProcess = subprocess.CompletedProcess[str]
 

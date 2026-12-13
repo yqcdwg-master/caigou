@@ -1,6 +1,6 @@
 # 采购系统
 
-面向公司采购业务的 Web 系统。当前仓库交付 SPEC-00/01 工程基础与 SPEC-02 IAM 数据面，业务申请、订单等模块在后续 Spec 中实现。
+面向公司采购业务的 Web 系统。当前仓库交付 SPEC-00/01 工程基础、SPEC-02 IAM 数据面、SPEC-03 基础数据与供应商，以及 SPEC-04 附件上传核心，业务申请、订单等模块在后续 Spec 中实现。
 
 ## 项目组成
 
@@ -20,6 +20,10 @@
   - 后端 `GET /api/v1/me`、`GET /api/v1/iam/users`、`GET /api/v1/iam/users/{id}`。
   - `SELF`/`DEPT`/`ORG`/`ALL_AUDIT` 数据范围在 SQL 层过滤，`orgId`/`deptId` 覆盖参数直接拒绝。
   - 前端路由守卫、`/me` 驱动的当前用户展示、`allowedActions` 控制按钮、401 清会话、403 展示 `traceId`。
+- SPEC-04（部分）：
+  - 附件上传意图、S3/MinIO 短期上传 URL、完成确认与元数据查询。
+  - 服务端校验文件大小、Content-Type、文件头和 SHA-256；数据库只保存元数据与对象键。
+  - 未配置对象存储时本地可启动，但上传接口返回 503；生产缺少对象存储配置会启动失败。
 
 ## 5 分钟启动
 
@@ -27,7 +31,7 @@
 
 ```bash
 # 1. 启动 PostgreSQL 和 Dex
-docker compose up -d postgres dex
+docker compose up -d postgres dex minio minio-init
 
 # 2. 后端迁移与开发数据
 cd backend
