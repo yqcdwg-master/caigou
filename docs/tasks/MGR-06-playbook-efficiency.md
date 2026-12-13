@@ -1,32 +1,32 @@
-# MGR-06：经理手册交付效率优化
+# MGR-06：经理手册交付效率优化（Dev Revision 5 返工）
 
-你是受开发经理管理的 PM Claude Code 员工。本阶段只产出需求文档，不写技术方案、
-不修改产品代码，也不决定是否上线。
+你是受开发经理管理的 Dev Claude Code 员工。本阶段只按已批准设计修订经理手册，
+不修改需求、设计、审查、测试、发布、审批或产品代码，也不执行 Git 写操作。
 
 <!--
 task_id = "MGR-06"
 title = "经理手册交付效率优化"
 spec = "MGR"
-role = "pm"
-phase = "requirements"
-revision = 1
+role = "dev"
+phase = "implementation"
+revision = 5
 created_at = "2026-12-13"
 updated_at = "2026-12-13"
 manager = "codex"
 base_branch = "main"
 allowed_paths = [
-  "docs/delivery/MGR-06/requirements.md",
+  "docs/development/MANAGER_PLAYBOOK.md",
+  "docs/delivery/MGR-06/implementation.md",
 ]
 forbidden_paths = [
   "backend/",
   "frontend/",
   ".github/",
   "tools/agent_bridge/",
-  "docs/development/",
   "docs/specs/",
   "docs/tasks/",
+  "docs/delivery/MGR-06/requirements.md",
   "docs/delivery/MGR-06/design.md",
-  "docs/delivery/MGR-06/implementation.md",
   "docs/delivery/MGR-06/code-review.md",
   "docs/delivery/MGR-06/test-report.md",
   "docs/delivery/MGR-06/release.md",
@@ -43,60 +43,140 @@ allowed_tools = [
   "Grep",
   "Bash(git status:*)",
   "Bash(git diff:*)",
+  "Bash(git log:*)",
   "Bash(git show:*)",
   "Bash(rg:*)",
+  "Bash(python3:*)",
 ]
-timeout_seconds = 1200
+timeout_seconds = 1800
 verification = [
-  "test -s docs/delivery/MGR-06/requirements.md",
-  "rg -n '^### AC-0[1-6]' docs/delivery/MGR-06/requirements.md",
-  "rg -n '任务切片|CI|审批|证据|bridge|时效' docs/delivery/MGR-06/requirements.md",
+  "test -s docs/development/MANAGER_PLAYBOOK.md",
+  "test -s docs/delivery/MGR-06/implementation.md",
+  "rg -n '^## 3\\.' docs/development/MANAGER_PLAYBOOK.md",
+  "rg -n '^## 4\\.' docs/development/MANAGER_PLAYBOOK.md",
+  "rg -n '^## 5\\.' docs/development/MANAGER_PLAYBOOK.md",
+  "rg -n '^## 7\\.' docs/development/MANAGER_PLAYBOOK.md",
+  "rg -n '^## 10\\.' docs/development/MANAGER_PLAYBOOK.md",
+  "rg -n '^## 14\\.' docs/development/MANAGER_PLAYBOOK.md",
+  "rg -n 'run-release-check' docs/development/MANAGER_PLAYBOOK.md",
+  "rg -n '四个必需 checks' docs/development/MANAGER_PLAYBOOK.md",
+  "rg -n '经理标记 Ready' docs/development/MANAGER_PLAYBOOK.md",
+  "rg -n '尚未全部' docs/development/MANAGER_PLAYBOOK.md",
+  "rg -n 'code_review' docs/development/MANAGER_PLAYBOOK.md",
+  "rg -n 'PR 标题/正文维护归 Dev' docs/development/MANAGER_PLAYBOOK.md",
+  "rg -n 'Draft→Ready' docs/development/MANAGER_PLAYBOOK.md",
+  "python3 -c 'import pathlib,re,sys; p=pathlib.Path(\"docs/development/MANAGER_PLAYBOOK.md\"); t=p.read_text(encoding=\"utf-8\"); links=re.findall(r\"\\]\\(([^)#]+)(?:#[^)]*)?\\)\",t); bad=[x for x in links if not x.startswith((\"http://\",\"https://\",\"mailto:\")) and not (p.parent/x).resolve().exists()]; print(\"broken links:\",bad); sys.exit(1 if bad else 0)'",
+  "python3 -c 'import pathlib,re,sys; lines=pathlib.Path(\"docs/development/MANAGER_PLAYBOOK.md\").read_text(encoding=\"utf-8\").splitlines(); hits=[(i+1,l) for i,l in enumerate(lines) if re.search(\"已上线|已部署生产|已通知客户\",l)]; bad=[(i,l) for i,l in hits if not re.search(\"不得|禁止|不授权|未|没有\",l)]; print(\"affirmative deployment claims:\",bad); sys.exit(1 if bad else 0)'",
+  "git diff --check",
+  "git diff --stat",
 ]
 -->
 
 ## 背景
 
-SPEC-03 完整交付使用 13 个 bridge job、约 118 分钟纯执行时间，交付规模约 73 个文件、
-13,533 行新增，并经历并发缺陷返工、2 次前端 CI 失败、1 次 release 审批失效和多次
-QA 证据补写。当前经理手册需要把复盘结论转成可执行约束，减少后续任务的返工和等待。
+用户已确认 requirements Revision 2 与 design Revision 3。TL 对 Revision 4 实现的复审结论为
+`CHANGES_REQUESTED`，发现以下阻断与一致性问题：
+
+- N1：§4.1 要求请求 `release` 审批前运行 `run-release-check`，但该命令只能在 release 已批准、
+  `H2` 已形成、四个 checks 全绿且 PR 非 Draft 后通过，形成循环依赖。
+- N2：§7.3 快速路径漏掉“经理标记 Ready”，导致 `run-release-check` 在 Draft PR 上不可执行。
+- N3：“预期未就绪失败”只覆盖 `quality_gates` 为 `pending`，未覆盖返工时常见的
+  `code_review=failed`。
+- N4：§3.3 “PR 状态维护归 Dev”与经理独占 Draft→Ready 存在字面歧义。
+
+本任务是同一任务的 Dev Revision 5，只关闭上述 N1～N4，并按 design §5 完成必要的一致性修订。
 
 ## 目标
 
-1. 明确一个 Spec 必须拆成多个可独立验收的 `TASK-ID`，并给出文件数、AC 数和时长上限。
-2. 要求在请求审批前完成精确 head 的 CI 和证据检查，避免审批后才发现可修复问题。
-3. 规定审批申请包、80% 预算收口、同 revision 续作和失败后的停止条件。
-4. 补齐 bridge 命令预检、merge 非零但已成功、远端删除超时和 cleanup 后状态异常的处理。
-5. 用 SPEC-03 实测数据记录改进依据，但不虚构真实生产发布。
+1. 从审批前置中彻底移除 `run-release-check`，明确它只能在
+   `H2 → 四个必需 checks 全绿 → 经理标记 Ready` 之后、合并之前运行。
+2. 审批前只要求精确 head 上三个代码 checks 为 `SUCCESS`，`delivery-gate` 仅允许预期未就绪失败；
+   如需本地预检，使用只读 `delivery-gate` 诊断，不得声称其已通过。
+3. 把“预期未就绪失败”统一定义为 `quality_gates` 尚未全部 `passed`，覆盖 `pending` 与
+   已有对应角色通过结论的 `failed`，同时保留哈希不匹配、脚本异常、契约解析失败、PR 形状错误和
+   基础设施失败等真实失败。
+4. 明确 `quality_gates.delivery_gate = passed` 是经理依据静态证据链写入的门禁输入声明，
+   不是 `run-release-check` 的输出；其正确性由 `H2` 的 `delivery-gate` CI 和合并前检查验证。
+5. 修正 §3.3 角色表述：实现提交、PR 标题/正文维护归 Dev；Draft→Ready 只由经理在 `H2`
+   四个必需 checks 全绿后执行。
+6. 修正 §7.3 快速路径并同步 §4.2、§5.6、§5.7、§7.2、§10、§14，确保全文只有一个单向时序。
 
 ## 必读
 
 - `AGENTS.md`
 - `docs/development/MANAGER_PLAYBOOK.md`
-- `docs/delivery/README.md`
-- `docs/tasks/README.md`
-- `.agent-bridge/deliveries/SPEC-03-01/delivery.json`
-- `docs/delivery/SPEC-03-01/test-report.md`
+- `docs/delivery/MGR-06/requirements.md`（Revision 2）
+- `docs/delivery/MGR-06/design.md`（Revision 3）
+- `docs/delivery/MGR-06/code-review.md`（Revision 2，N1～N5）
+- `docs/delivery/MGR-06/implementation.md`（Revision 4）
+- `tools/agent_bridge/delivery_gate.py`
+- `tools/agent_bridge/README.md`
 
 ## 交付物
 
-- `docs/delivery/MGR-06/requirements.md`
+- 更新 `docs/development/MANAGER_PLAYBOOK.md`，版本保持 v1.2。
+- 更新 `docs/delivery/MGR-06/implementation.md`，增加 Revision 5 返工记录、N1～N4 映射、
+  实际验证命令与结果、与设计的偏差和残余风险。
+- 不新增或修改其他文件。
 
 ## 禁止事项
 
-- 不写技术方案、接口设计、测试实现或代码。
-- 不修改经理手册、任务契约、其他交付文件或 `manifest.toml`/`approvals.toml`。
-- 不决定上线，不执行 Git 写操作或真实 GitHub 操作。
-- 不删除 SPEC-03 的失败、返工和等待事实。
-- 不把实测数据扩写成未发生的生产部署或客户影响。
+- 不修改 `allowed_paths` 之外的文件；`forbidden_paths` 优先。
+- 不修改需求、设计、审查、测试、发布、审批、任务契约、workflow、bridge 或产品代码。
+- 不修改 `manifest.toml`、`approvals.toml` 或 `.agent-bridge/`。
+- 不执行 Git 写操作、PR 操作、真实 GitHub 操作或部署。
+- 不删除或弱化三个审批点、哈希与 `H1 -> H2` 绑定、四个必需 checks、分支保护或安全规则。
+- 不把 `delivery-gate` 的任意错误解释为“预期未就绪”；不得放行哈希不匹配、脚本异常、
+  契约解析失败、分支/PR 形状错误或基础设施失败。
+- 不声称 `run-release-check` 在审批前已通过，也不声称执行了真实生产部署。
+- 不把版本升为 v1.3；v1.2 尚未合并，本次在 v1.2 内修正。
+
+## 关键时序
+
+审批前（`H1` 候选，PR 仍 Draft）：
+
+```text
+三个代码 checks SUCCESS + delivery-gate 预期未就绪失败
+→ 请求 release 审批
+```
+
+用户批准后：
+
+```text
+记录 H1、release approved、RELEASE_APPROVED、quality_gates
+→ publish-stage 形成 H2
+→ H2 四个必需 checks 全绿
+→ 经理标记 Ready
+→ run-release-check
+→ merge-delivery
+```
+
+审批前禁止运行 `run-release-check`；`H2` 四 checks 全绿前禁止标记 Ready；Ready 后禁止新增 commit。
 
 ## 验证
 
-实际执行元数据中的全部命令。需求必须包含 §1～§6 和 AC-01～AC-06，失败时附输出摘要。
+实际执行元数据中的全部 `verification` 命令，并在 `implementation.md` 记录退出码与输出摘要。
+必须额外人工核对：
+
+- §4.1 第一阶段不再出现 `run-release-check`；
+- §7.3 快速路径完整包含“四个 checks 全绿、经理标记 Ready、`run-release-check`、`merge-delivery`”；
+- 预期失败枚举覆盖 `quality_gates` 尚未全部 `passed`，但未吞掉 design §4.5 的真实失败；
+- §3.3 不再把 Draft→Ready 归给 Dev；
+- 全文不存在 A 要求 B、B 又要求 A 的审批循环。
+
+`git diff --stat` 只允许出现：
+
+```text
+docs/development/MANAGER_PLAYBOOK.md
+docs/delivery/MGR-06/implementation.md
+```
 
 ## 报告格式
 
-1. 任务号与 revision。
+1. 任务号与 `revision`。
 2. 状态：完成 / 阻塞 / 失败。
 3. 修改文件清单。
-4. 实际执行的验证命令与结果。
-5. 需求中的范围外事项和残余风险。
+4. N1～N4 的逐项处置与落点。
+5. 实际执行的验证命令、退出码与结果。
+6. 与已批准设计 §5 的偏差及原因。
+7. 未解决问题与残余风险。
