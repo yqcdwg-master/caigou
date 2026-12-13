@@ -2,7 +2,7 @@ schema_version = 1
 task_id = "MGR-06"
 title = "经理手册交付效率优化"
 spec = "MGR"
-status = "REQUIREMENTS_APPROVED"
+status = "DESIGN_APPROVED"
 branch = "task/MGR-06"
 base_branch = "main"
 pr_number = 7
@@ -11,7 +11,7 @@ head_sha = ""
 merged_commit = ""
 release_mode = "dry-run"
 created_at = "2026-12-13"
-updated_at = "2026-12-13T09:51:56+08:00"
+updated_at = "2026-12-13T09:59:30+08:00"
 bridge_job_ids = ["TASK-20261213-085119-67dbe6", "TASK-20261213-090928-941140", "TASK-20261213-092002-a1dede", "TASK-20261213-092851-1a85cd", "TASK-20261213-093737-afdca2", "TASK-20261213-094522-84a588"]
 required_checks = ["backend", "frontend", "agent-bridge", "delivery-gate"]
 

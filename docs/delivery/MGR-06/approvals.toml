@@ -60,3 +60,15 @@ artifacts = ["requirements.md"]
 artifact_sha256 = ["2ed550824ecf2a4b06e724c77ac7089764384c65415af46ee577729f4e62f7ba"]
 commit_sha = ""
 reason = ""
+
+[[event]]
+gate = "design"
+action = "approved"
+at = "2026-12-13T09:59:30+08:00"
+by = "user"
+recorded_by = "manager"
+statement = "确认技术方案"
+artifacts = ["design.md"]
+artifact_sha256 = ["abe26f34db6656177eca2ffbefdf78a0c7a462f5ab54d8d212a998ff23c31611"]
+commit_sha = ""
+reason = ""
