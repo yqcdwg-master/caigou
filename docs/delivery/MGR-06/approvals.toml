@@ -84,3 +84,15 @@ artifacts = ["design.md"]
 artifact_sha256 = ["abe26f34db6656177eca2ffbefdf78a0c7a462f5ab54d8d212a998ff23c31611"]
 commit_sha = ""
 reason = "TL 复审在 MANAGER_PLAYBOOK §4.1 发现 release 审批前 run-release-check 的新循环依赖，并指出 design r2 §4.2 的 quality_gates 置位口径同源；需修订设计后重新取得用户确认"
+
+[[event]]
+gate = "design"
+action = "approved"
+at = "2026-12-13T12:09:04+08:00"
+by = "user"
+recorded_by = "manager"
+statement = "确认技术方案"
+artifacts = ["design.md"]
+artifact_sha256 = ["d38444292aa3f7c632e388ead8d3adb8da59697d28d89cbfae7ce3166b5c9363"]
+commit_sha = ""
+reason = ""
