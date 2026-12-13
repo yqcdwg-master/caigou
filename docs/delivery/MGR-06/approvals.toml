@@ -96,3 +96,15 @@ artifacts = ["design.md"]
 artifact_sha256 = ["d38444292aa3f7c632e388ead8d3adb8da59697d28d89cbfae7ce3166b5c9363"]
 commit_sha = ""
 reason = ""
+
+[[event]]
+gate = "release"
+action = "approved"
+at = "2026-12-13T15:12:39+08:00"
+by = "user"
+recorded_by = "manager"
+statement = "批准上线"
+artifacts = ["test-report.md", "release.md"]
+artifact_sha256 = ["b3d28ee4094819e43b67848d5f05ec7c871adafdd4c68e0a266ae0d68baec4f0", "49ee21ab12b32be336ae15c1b6367a210f3cb9f3246836454867105e2e397640"]
+commit_sha = "27272ecd90993219d8cbc31101dffdee4b0c54c8"
+reason = ""
