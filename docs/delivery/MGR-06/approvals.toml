@@ -1,2 +1,14 @@
 schema_version = 1
 task_id = "MGR-06"
+
+[[event]]
+gate = "requirements"
+action = "approved"
+at = "2026-12-13T09:08:31+08:00"
+by = "user"
+recorded_by = "manager"
+statement = "确认需求"
+artifacts = ["requirements.md"]
+artifact_sha256 = ["15ff6c6343c59d66e11bf4f106356ae3c9f8821ce0cfd259a62b99fd900cd0f0"]
+commit_sha = ""
+reason = ""
