@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import pytest
 
+from caigou.platform.audit import permissions as audit_permissions  # noqa: F401
 from caigou.platform.base import permissions as base_permissions
 from caigou.platform.doc import permissions as doc_permissions  # noqa: F401
 from caigou.platform.iam.permissions import (
@@ -58,6 +59,8 @@ def test_role_matrix_matches_approved_design() -> None:
         "base_data:read",
         "fx_rate:read",
         "attachment:read",
+        "audit:read",
+        "audit:export",
     }
     assert set(mapping["ADMIN"]) == {
         "iam_user:read",

@@ -10,6 +10,7 @@ from caigou.api.router import api_router
 from caigou.core.config import get_settings
 from caigou.core.logging import configure_logging
 from caigou.db.session import dispose_engine
+from caigou.platform.audit import permissions as _audit_permissions  # noqa: F401
 from caigou.platform.base import permissions as _base_permissions  # noqa: F401
 from caigou.platform.doc import permissions as _doc_permissions  # noqa: F401
 from caigou.platform.doc.scan import StructuralFileScanner, UnavailableFileScanner
@@ -25,6 +26,7 @@ configure_logging(settings.log_level)
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # 配置守卫在启动阶段执行；非法认证/附件配置必须让应用启动失败。
     settings.validate_attachment_settings()
+    settings.validate_audit_settings()
     app.state.auth_provider = create_auth_provider(settings)
     app.state.object_storage = create_object_storage(
         environment=settings.environment,

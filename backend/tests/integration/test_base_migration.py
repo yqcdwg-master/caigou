@@ -71,7 +71,7 @@ async def _state(database_url: str) -> tuple[str | None, set[str]]:
 
 def test_downgrade_to_0002_then_upgrade_again(migrated_database: str) -> None:
     revision, tables = asyncio.run(_state(migrated_database))
-    assert revision == "20261213_0005"
+    assert revision == "20261213_0006"
     assert tables == BASE_TABLES
 
     _run_alembic(
@@ -83,5 +83,5 @@ def test_downgrade_to_0002_then_upgrade_again(migrated_database: str) -> None:
 
     _run_alembic("upgrade", "head", database_url=migrated_database)
     revision, tables = asyncio.run(_state(migrated_database))
-    assert revision == "20261213_0005"
+    assert revision == "20261213_0006"
     assert tables == BASE_TABLES
