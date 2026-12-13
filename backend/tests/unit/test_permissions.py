@@ -124,9 +124,22 @@ def test_module_registry_contains_spec_02_and_registered_extensions() -> None:
 def test_baseline_role_permission_mapping_merges_registered_extensions() -> None:
     mapping = baseline_role_permissions()
 
-    assert mapping["APPLICANT"] == ("attachment:create", "attachment:read")
-    assert mapping["RECEIVER"] == ("attachment:create", "attachment:read")
-    assert mapping["FINANCE_CLERK"] == ("attachment:read",)
+    assert mapping["APPLICANT"] == (
+        "attachment:create",
+        "attachment:read",
+        "attachment:link",
+        "attachment:download",
+    )
+    assert mapping["RECEIVER"] == (
+        "attachment:create",
+        "attachment:read",
+        "attachment:link",
+        "attachment:download",
+    )
+    assert mapping["FINANCE_CLERK"] == (
+        "attachment:read",
+        "attachment:download",
+    )
     assert mapping["BUYER"] == (
         "supplier:read",
         "supplier:import",
@@ -135,12 +148,15 @@ def test_baseline_role_permission_mapping_merges_registered_extensions() -> None
         "fx_rate:register",
         "attachment:create",
         "attachment:read",
+        "attachment:link",
+        "attachment:download",
     )
     assert mapping["PURCHASE_MANAGER"] == (
         "supplier:read",
         "base_data:read",
         "fx_rate:read",
         "attachment:read",
+        "attachment:download",
     )
     assert mapping["AUDITOR"] == (
         "iam_user:read",
@@ -156,6 +172,7 @@ def test_baseline_role_permission_mapping_merges_registered_extensions() -> None
         "iam_role:manage",
         "base_data:read",
         "base_data:manage",
+        "attachment:revoke",
     )
     assert mapping["INTEGRATION"] == ("supplier:import",)
 

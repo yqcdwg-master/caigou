@@ -115,6 +115,22 @@ class StorageUnavailableError(RuntimeError):
     """对象存储未配置或暂不可用。"""
 
 
+class AttachmentSubjectForbiddenError(PermissionError):
+    """当前用户对业务对象没有所需权限。"""
+
+
+class AttachmentLinkNotFoundError(LookupError):
+    """附件与业务对象的关联不存在。"""
+
+
+class AttachmentRoleConflictError(RuntimeError):
+    """同一业务对象同一文件角色已绑定其他附件。"""
+
+
+class AttachmentLinkImmutableError(RuntimeError):
+    """关联已不可变，禁止撤销或改绑。"""
+
+
 @dataclass(frozen=True, slots=True)
 class StoredObject:
     size_bytes: int
@@ -153,3 +169,32 @@ class AttachmentView:
     completed_at: datetime | None
     upload_url: str | None = None
     upload_expires_at: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class LinkCommand:
+    subject_type: str
+    subject_id: uuid.UUID
+    file_role: str
+
+
+@dataclass(frozen=True, slots=True)
+class AttachmentLinkView:
+    id: uuid.UUID
+    attachment_id: uuid.UUID
+    subject_type: str
+    subject_id: uuid.UUID
+    file_role: str
+    immutable: bool
+    version: int
+    created_by: uuid.UUID | None
+    created_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class DownloadUrlView:
+    download_url: str
+    expires_at: datetime
+    file_name: str
+    content_type: str
+    sha256: str

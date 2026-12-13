@@ -8,10 +8,11 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import NoReturn
 
-from caigou.platform.doc.models import Attachment, FileScan
+from caigou.platform.doc.models import Attachment, AttachmentLink, FileScan
 from caigou.platform.doc.repository import DocRepository
 from caigou.platform.doc.scan import FileScanner
 from caigou.platform.doc.storage import ObjectStorage
+from caigou.platform.doc.subjects import get_subject_authorizer
 from caigou.platform.doc.validation import (
     detect_content_type,
     ensure_declared_matches_detected,
@@ -26,12 +27,19 @@ from caigou.platform.doc.values import (
     UPLOAD_PENDING,
     UPLOAD_REJECTED,
     UPLOAD_REVOKED,
+    AttachmentLinkImmutableError,
+    AttachmentLinkNotFoundError,
+    AttachmentLinkView,
     AttachmentNotFoundError,
     AttachmentNotReadyError,
     AttachmentRejectedError,
     AttachmentRevokedError,
+    AttachmentRoleConflictError,
+    AttachmentSubjectForbiddenError,
     AttachmentView,
     DocValidationError,
+    DownloadUrlView,
+    LinkCommand,
     ObjectNotFoundError,
     UploadIntentCommand,
 )
@@ -50,9 +58,17 @@ ACTION_UPLOAD_COMPLETED = "attachment.upload_completed"
 ACTION_UPLOAD_REJECTED = "attachment.upload_rejected"
 ACTION_METADATA_DENIED = "attachment.metadata_denied"
 ACTION_UPLOAD_DENIED = "attachment.upload_denied"
+ACTION_LINKED = "attachment.linked"
+ACTION_LINK_DENIED = "attachment.link_denied"
+ACTION_DOWNLOAD_AUTHORIZED = "attachment.download_authorized"
+ACTION_DOWNLOAD_DENIED = "attachment.download_denied"
+ACTION_REVOKED = "attachment.revoked"
 
 REASON_OUT_OF_SCOPE = "OUT_OF_SCOPE"
 REASON_NOT_CREATOR = "NOT_CREATOR"
+REASON_NO_SUBJECT_ACCESS = "NO_SUBJECT_ACCESS"
+REASON_IMMUTABLE = "IMMUTABLE"
+REASON_NOT_CLEAN = "NOT_CLEAN"
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,6 +88,7 @@ class DocService:
         *,
         max_upload_bytes: int,
         upload_url_ttl_seconds: int,
+        download_url_ttl_seconds: int,
         storage_backend: str,
     ) -> None:
         self._repo = repository
@@ -80,6 +97,7 @@ class DocService:
         self._sink = sink
         self._max_upload_bytes = max_upload_bytes
         self._upload_url_ttl_seconds = upload_url_ttl_seconds
+        self._download_url_ttl_seconds = download_url_ttl_seconds
         self._storage_backend = storage_backend
 
     async def create_upload_intent(
@@ -278,6 +296,308 @@ class DocService:
             raise AttachmentNotFoundError(str(attachment_id))
         return _view(attachment)
 
+    async def bind(
+        self,
+        principal: Principal,
+        attachment_id: uuid.UUID,
+        command: LinkCommand,
+        audit: AuditContext,
+    ) -> tuple[AttachmentLinkView, bool]:
+        subject_type = command.subject_type.strip()
+        file_role = command.file_role.strip()
+        if not subject_type or not file_role:
+            raise DocValidationError("fileRole", "业务对象类型和文件角色不能为空")
+        attachment = await self._require_attachment(
+            principal, attachment_id, audit, for_update=True
+        )
+        if attachment.upload_status == UPLOAD_REVOKED:
+            await self._repo.rollback()
+            raise AttachmentRevokedError(str(attachment_id))
+        if attachment.upload_status != UPLOAD_CLEAN:
+            await self._repo.rollback()
+            raise AttachmentNotReadyError()
+
+        authorizer = get_subject_authorizer(subject_type)
+        if not await authorizer.can_write(principal, subject_type, command.subject_id):
+            await self._write_audit(
+                audit,
+                principal,
+                action=ACTION_LINK_DENIED,
+                attachment_id=attachment_id,
+                after_json={
+                    "subjectType": subject_type,
+                    "subjectId": str(command.subject_id),
+                    "fileRole": file_role,
+                    "reason": REASON_NO_SUBJECT_ACCESS,
+                },
+                reason=REASON_NO_SUBJECT_ACCESS,
+            )
+            await self._repo.rollback()
+            raise AttachmentSubjectForbiddenError(subject_type)
+
+        existing = await self._repo.find_link(
+            attachment_id=attachment_id,
+            subject_type=subject_type,
+            subject_id=command.subject_id,
+            file_role=file_role,
+        )
+        if existing is not None:
+            await self._repo.commit()
+            return _link_view(existing), False
+
+        conflict = await self._repo.find_subject_role_link(
+            subject_type=subject_type,
+            subject_id=command.subject_id,
+            file_role=file_role,
+        )
+        if conflict is not None:
+            conflict_id = conflict.id
+            immutable = conflict.immutable or await authorizer.is_immutable(
+                subject_type, command.subject_id
+            )
+            await self._repo.rollback()
+            if immutable:
+                raise AttachmentLinkImmutableError(str(conflict_id))
+            raise AttachmentRoleConflictError(str(conflict_id))
+
+        link = AttachmentLink(
+            id=uuid.uuid4(),
+            attachment_id=attachment_id,
+            subject_type=subject_type,
+            subject_id=command.subject_id,
+            file_role=file_role,
+            immutable=await authorizer.is_immutable(
+                subject_type, command.subject_id
+            ),
+            created_by=principal.user_id,
+            updated_by=principal.user_id,
+        )
+        self._repo.add_link(link)
+        await self._repo.flush()
+        await self._repo.commit()
+        await self._write_audit(
+            audit,
+            principal,
+            action=ACTION_LINKED,
+            attachment_id=attachment_id,
+            after_json={
+                "subjectType": subject_type,
+                "subjectId": str(command.subject_id),
+                "fileRole": file_role,
+                "immutable": link.immutable,
+            },
+        )
+        return _link_view(link), True
+
+    async def list_links(
+        self,
+        principal: Principal,
+        attachment_id: uuid.UUID,
+        audit: AuditContext,
+    ) -> list[AttachmentLinkView]:
+        attachment = await self._require_attachment(
+            principal, attachment_id, audit, for_update=False
+        )
+        if attachment.created_by != principal.user_id:
+            await self._write_audit(
+                audit,
+                principal,
+                action=ACTION_METADATA_DENIED,
+                attachment_id=attachment.id,
+                after_json={"reason": REASON_NOT_CREATOR},
+                reason=REASON_NOT_CREATOR,
+            )
+            raise AttachmentNotFoundError(str(attachment_id))
+        links = await self._repo.list_links(attachment_id)
+        return [_link_view(link) for link in links]
+
+    async def create_download_url(
+        self,
+        principal: Principal,
+        attachment_id: uuid.UUID,
+        *,
+        subject_type: str | None,
+        subject_id: uuid.UUID | None,
+        audit: AuditContext,
+    ) -> DownloadUrlView:
+        attachment = await self._require_attachment(
+            principal, attachment_id, audit, for_update=False
+        )
+        if attachment.upload_status == UPLOAD_REVOKED:
+            await self._audit_download_denied(
+                audit, principal, attachment_id, "ATTACHMENT_REVOKED"
+            )
+            raise AttachmentRevokedError(str(attachment_id))
+        if attachment.upload_status != UPLOAD_CLEAN:
+            await self._audit_download_denied(
+                audit, principal, attachment_id, REASON_NOT_CLEAN
+            )
+            raise AttachmentNotReadyError()
+
+        if (subject_type is None) != (subject_id is None):
+            raise DocValidationError(
+                "subjectType", "subjectType 和 subjectId 必须同时提供"
+            )
+
+        link: AttachmentLink | None = None
+        if subject_type is not None and subject_id is not None:
+            normalized_type = subject_type.strip()
+            link = await self._find_any_link(
+                attachment_id, normalized_type, subject_id
+            )
+            authorizer = get_subject_authorizer(normalized_type)
+            if link is None or not await authorizer.can_read(
+                principal, normalized_type, subject_id
+            ):
+                await self._audit_download_denied(
+                    audit, principal, attachment_id, REASON_NO_SUBJECT_ACCESS,
+                    subject_type=normalized_type, subject_id=subject_id,
+                )
+                raise AttachmentLinkNotFoundError(str(attachment_id))
+        elif attachment.created_by != principal.user_id:
+            await self._audit_download_denied(
+                audit, principal, attachment_id, REASON_NOT_CREATOR
+            )
+            raise AttachmentNotFoundError(str(attachment_id))
+
+        download_url = await self._storage.create_download_url(
+            object_key=attachment.object_key,
+            file_name=attachment.file_name,
+            expires_in=self._download_url_ttl_seconds,
+        )
+        expires_at = datetime.now(UTC) + timedelta(
+            seconds=self._download_url_ttl_seconds
+        )
+        await self._write_audit(
+            audit,
+            principal,
+            action=ACTION_DOWNLOAD_AUTHORIZED,
+            attachment_id=attachment_id,
+            after_json={
+                "subjectType": subject_type,
+                "subjectId": str(subject_id) if subject_id else None,
+                "fileRole": link.file_role if link is not None else None,
+            },
+        )
+        return DownloadUrlView(
+            download_url=download_url,
+            expires_at=expires_at,
+            file_name=attachment.file_name,
+            content_type=attachment.content_type,
+            sha256=attachment.sha256,
+        )
+
+    async def revoke(
+        self,
+        principal: Principal,
+        attachment_id: uuid.UUID,
+        reason: str,
+        audit: AuditContext,
+    ) -> AttachmentView:
+        normalized_reason = reason.strip()
+        if not normalized_reason:
+            raise DocValidationError("reason", "撤销原因不能为空")
+        if len(normalized_reason) > 500:
+            raise DocValidationError("reason", "撤销原因不能超过 500 字符")
+        attachment = await self._require_attachment(
+            principal, attachment_id, audit, for_update=True
+        )
+        if attachment.upload_status == UPLOAD_REVOKED:
+            await self._repo.commit()
+            return _view(attachment)
+
+        links = await self._repo.list_links(attachment_id)
+        for link in links:
+            authorizer = get_subject_authorizer(link.subject_type)
+            if link.immutable or await authorizer.is_immutable(
+                link.subject_type, link.subject_id
+            ):
+                link_id = link.id
+                await self._write_audit(
+                    audit,
+                    principal,
+                    action=ACTION_REVOKED,
+                    attachment_id=attachment_id,
+                    after_json={"reason": REASON_IMMUTABLE},
+                    reason=REASON_IMMUTABLE,
+                )
+                await self._repo.rollback()
+                raise AttachmentLinkImmutableError(str(link_id))
+
+        now = datetime.now(UTC)
+        attachment.upload_status = UPLOAD_REVOKED
+        attachment.revoked_at = now
+        attachment.revoked_by = principal.user_id
+        attachment.revoke_reason = normalized_reason
+        attachment.updated_by = principal.user_id
+        attachment.version += 1
+        await self._repo.flush()
+        await self._repo.commit()
+        await self._write_audit(
+            audit,
+            principal,
+            action=ACTION_REVOKED,
+            attachment_id=attachment_id,
+            after_json={
+                "reason": normalized_reason,
+                "revokedAt": now.isoformat(),
+            },
+            reason=normalized_reason,
+        )
+        return _view(attachment)
+
+    async def _find_any_link(
+        self,
+        attachment_id: uuid.UUID,
+        subject_type: str,
+        subject_id: uuid.UUID,
+    ) -> AttachmentLink | None:
+        links = await self._repo.list_links(attachment_id)
+        return next(
+            (
+                link
+                for link in links
+                if link.subject_type == subject_type and link.subject_id == subject_id
+            ),
+            None,
+        )
+
+    async def _require_attachment(
+        self,
+        principal: Principal,
+        attachment_id: uuid.UUID,
+        audit: AuditContext,
+        *,
+        for_update: bool,
+    ) -> Attachment:
+        attachment = await self._repo.get(attachment_id, for_update=for_update)
+        if attachment is None or attachment.org_id not in principal.org_ids:
+            raise AttachmentNotFoundError(str(attachment_id))
+        return attachment
+
+    async def _audit_download_denied(
+        self,
+        audit: AuditContext,
+        principal: Principal,
+        attachment_id: uuid.UUID,
+        reason: str,
+        *,
+        subject_type: str | None = None,
+        subject_id: uuid.UUID | None = None,
+    ) -> None:
+        await self._write_audit(
+            audit,
+            principal,
+            action=ACTION_DOWNLOAD_DENIED,
+            attachment_id=attachment_id,
+            after_json={
+                "reason": reason,
+                "subjectType": subject_type,
+                "subjectId": str(subject_id) if subject_id else None,
+            },
+            reason=reason,
+        )
+
     async def _resolve_org(
         self,
         principal: Principal,
@@ -372,6 +692,20 @@ def _view(attachment: Attachment, *, upload_url: str | None = None) -> Attachmen
         completed_at=attachment.completed_at,
         upload_url=upload_url,
         upload_expires_at=attachment.upload_expires_at if upload_url else None,
+    )
+
+
+def _link_view(link: AttachmentLink) -> AttachmentLinkView:
+    return AttachmentLinkView(
+        id=link.id,
+        attachment_id=link.attachment_id,
+        subject_type=link.subject_type,
+        subject_id=link.subject_id,
+        file_role=link.file_role,
+        immutable=link.immutable,
+        version=link.version,
+        created_by=link.created_by,
+        created_at=link.created_at,
     )
 
 

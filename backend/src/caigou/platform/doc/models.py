@@ -12,6 +12,7 @@ from datetime import datetime
 from sqlalchemy import (
     CHAR,
     BigInteger,
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKeyConstraint,
@@ -64,6 +65,11 @@ class Attachment(Base):
             "completed_at IS NULL OR completed_at >= created_at",
             name="ck_attachment_completed_at",
         ),
+        CheckConstraint(
+            "upload_status <> 'REVOKED' OR "
+            "(revoked_at IS NOT NULL AND btrim(revoke_reason) <> '')",
+            name="ck_attachment_revoke_fields",
+        ),
         Index(
             "ix_attachment_org_status_created",
             "org_id",
@@ -99,6 +105,9 @@ class Attachment(Base):
     upload_expires_at: Mapped[datetime] = mapped_column(TIMESTAMP, nullable=False)
     completed_at: Mapped[datetime | None] = mapped_column(TIMESTAMP, nullable=True)
     rejected_reason: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(TIMESTAMP, nullable=True)
+    revoked_by: Mapped[uuid.UUID | None] = mapped_column(UUID_TYPE, nullable=True)
+    revoke_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
     version: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP, nullable=False, server_default=func.now()
@@ -138,3 +147,53 @@ class FileScan(Base):
     scanned_at: Mapped[datetime] = mapped_column(
         TIMESTAMP, nullable=False, server_default=func.now()
     )
+
+
+class AttachmentLink(Base):
+    __tablename__ = "attachment_link"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["attachment_id"],
+            ["doc.attachment.id"],
+            name="fk_attachment_link_attachment",
+            ondelete="RESTRICT",
+        ),
+        UniqueConstraint(
+            "attachment_id",
+            "subject_type",
+            "subject_id",
+            "file_role",
+            name="uq_attachment_link_role",
+        ),
+        UniqueConstraint(
+            "subject_type",
+            "subject_id",
+            "file_role",
+            name="uq_attachment_link_subject_role",
+        ),
+        CheckConstraint(
+            "btrim(subject_type) <> ''", name="ck_attachment_link_subject_type"
+        ),
+        CheckConstraint("btrim(file_role) <> ''", name="ck_attachment_link_file_role"),
+        Index("ix_attachment_link_subject", "subject_type", "subject_id"),
+        Index("ix_attachment_link_attachment", "attachment_id"),
+        {"schema": "doc"},
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    attachment_id: Mapped[uuid.UUID] = mapped_column(UUID_TYPE, nullable=False)
+    subject_type: Mapped[str] = mapped_column(String(80), nullable=False)
+    subject_id: Mapped[uuid.UUID] = mapped_column(UUID_TYPE, nullable=False)
+    file_role: Mapped[str] = mapped_column(String(64), nullable=False)
+    immutable: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
+    version: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP, nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP, nullable=False, server_default=func.now()
+    )
+    created_by: Mapped[uuid.UUID | None] = mapped_column(UUID_TYPE, nullable=True)
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(UUID_TYPE, nullable=True)
