@@ -90,6 +90,16 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://caigou:caigou@localhost:5432/caigou"
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:5173"])
 
+    s3_endpoint_url: str = "http://localhost:9000"
+    s3_bucket: str = "caigou-attachments"
+    s3_region: str = "us-east-1"
+    s3_access_key_id: str = ""
+    s3_secret_access_key: str = ""
+    attachment_upload_url_ttl_seconds: int = 900
+    attachment_download_url_ttl_seconds: int = 300
+    attachment_max_upload_bytes: int = 52_428_800
+    file_scanner: str = "structural"
+
     auth_provider: str = "local"
     auth_token_kind: str | None = None
     oidc_issuer: str = ""
@@ -118,6 +128,28 @@ class Settings(BaseSettings):
         if self.provider_name == "dex":
             return "id_token"
         return "access_token_jwt"
+
+    def validate_attachment_settings(self) -> None:
+        if self.file_scanner not in {"structural", "external"}:
+            raise AuthConfigurationError(
+                f"CAIGOU_FILE_SCANNER 必须是 structural 或 external，当前为 {self.file_scanner!r}"
+            )
+        if is_production(self.environment) and self.file_scanner != "external":
+            raise AuthConfigurationError(
+                "生产环境必须配置 CAIGOU_FILE_SCANNER=external 并接入真实扫描引擎"
+            )
+        if self.attachment_upload_url_ttl_seconds <= 0:
+            raise AuthConfigurationError(
+                "CAIGOU_ATTACHMENT_UPLOAD_URL_TTL_SECONDS 必须大于 0"
+            )
+        if self.attachment_download_url_ttl_seconds <= 0:
+            raise AuthConfigurationError(
+                "CAIGOU_ATTACHMENT_DOWNLOAD_URL_TTL_SECONDS 必须大于 0"
+            )
+        if self.attachment_max_upload_bytes <= 0:
+            raise AuthConfigurationError(
+                "CAIGOU_ATTACHMENT_MAX_UPLOAD_BYTES 必须大于 0"
+            )
 
     def validate_auth_settings(self) -> None:
         """启动守卫：错误配置必须让应用启动失败，不得降级跳过。"""

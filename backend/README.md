@@ -2,7 +2,7 @@
 
 FastAPI + Pydantic v2 + SQLAlchemy 2.0 async + asyncpg + Alembic + PostgreSQL 16。
 
-覆盖 SPEC-00/01 工程基础与 SPEC-02 IAM 数据面：OIDC 令牌校验、`Principal`、`GET /api/v1/me`、IAM 用户只读查询、数据范围与安全审计。业务申请、订单等 API 在后续 Spec 中增加。
+覆盖 SPEC-00/01 工程基础、SPEC-02 IAM 数据面、SPEC-03 基础数据以及 SPEC-04 附件上传核心：OIDC 令牌校验、`Principal`、`GET /api/v1/me`、IAM 用户只读查询、数据范围与安全审计、附件上传意图与对象存储。业务申请、订单等 API 在后续 Spec 中增加。
 
 ## 前置条件
 
@@ -15,11 +15,11 @@ FastAPI + Pydantic v2 + SQLAlchemy 2.0 async + asyncpg + Alembic + PostgreSQL 16
 在仓库根目录启动 PostgreSQL 16 和开发身份服务 Dex：
 
 ```bash
-docker compose up -d postgres dex
+docker compose up -d postgres dex minio minio-init
 docker compose ps
 ```
 
-`docker compose ps` 中 `caigou-postgres` 应显示 `healthy`，`caigou-dex` 应处于运行状态。Compose 配置了 `pull_policy: missing`，本机已有对应镜像时会直接复用。
+`docker compose ps` 中 `caigou-postgres` 应显示 `healthy`，`caigou-dex` 应处于运行状态，`caigou-minio-init` 应为正常退出并创建 `caigou-attachments` 桶。Compose 配置了 `pull_policy: missing`，本机已有对应镜像时会直接复用。
 
 安装依赖、迁移并写入基线数据：
 
@@ -50,11 +50,11 @@ curl -s http://localhost:8000/api/v1/health/live
 curl -s http://localhost:8000/api/v1/health/ready
 ```
 
-预期响应（就绪 revision 为当前 head `20261212_0002`）：
+预期响应（就绪 revision 为当前 head `20261213_0004`）：
 
 ```json
 {"status":"ok","service":"采购系统 MVP","version":"0.1.0"}
-{"status":"ok","revision":"20261212_0002"}
+{"status":"ok","revision":"20261213_0004"}
 ```
 
 接口入口：
@@ -71,6 +71,9 @@ curl -s http://localhost:8000/api/v1/health/ready
 | `GET` | `/api/v1/me` | Bearer，有效且未禁用用户 | 当前用户、组织、部门、角色、范围、`allowedActions` |
 | `GET` | `/api/v1/iam/users` | Bearer + `iam_user:read` | IAM 用户列表，服务端按 `SELF/DEPT/ORG/ALL_AUDIT` 过滤 |
 | `GET` | `/api/v1/iam/users/{id}` | Bearer + `iam_user:read` | 用户详情和授权关系；越权与不存在均 404 |
+| `POST` | `/api/v1/attachments/upload-intents` | Bearer + `attachment:create` | 创建上传意图和短期上传 URL |
+| `POST` | `/api/v1/attachments/{id}/complete` | Bearer + `attachment:create` | 确认上传完成，校验大小/类型/文件头/SHA-256 |
+| `GET` | `/api/v1/attachments/{id}` | Bearer + `attachment:read` | 附件元数据；未绑定附件仅创建人可见 |
 
 认证请求头：
 
@@ -102,6 +105,12 @@ Authorization: Bearer <token>
 | `CAIGOU_JWKS_CACHE_TTL_SECONDS` | `300` | JWKS 缓存 TTL |
 | `CAIGOU_AUTH_CLOCK_SKEW_SECONDS` | `60` | 令牌时间校验允许的时钟偏移 |
 | `CAIGOU_LOCAL_JWT_SECRET` | 空 | 仅 `local` provider 使用；生产禁止默认或示例值 |
+| `CAIGOU_S3_ENDPOINT_URL` | `http://localhost:9000` | S3 兼容对象存储地址；生产使用内网地址 |
+| `CAIGOU_S3_BUCKET` | `caigou-attachments` | 附件存储桶；禁止公共读 |
+| `CAIGOU_S3_ACCESS_KEY_ID` / `CAIGOU_S3_SECRET_ACCESS_KEY` | 空 | 开发用 MinIO 凭据；生产使用 KMS/最小权限角色 |
+| `CAIGOU_ATTACHMENT_UPLOAD_URL_TTL_SECONDS` | `900` | 上传签名 URL 有效期 |
+| `CAIGOU_ATTACHMENT_MAX_UPLOAD_BYTES` | `52428800` | 单文件大小上限（50 MB） |
+| `CAIGOU_FILE_SCANNER` | `structural` | `structural` 结构校验或 `external` 外部扫描引擎 |
 
 Compose 默认把 PostgreSQL 映射到本机 `5432`。如端口冲突，在仓库根目录执行：
 

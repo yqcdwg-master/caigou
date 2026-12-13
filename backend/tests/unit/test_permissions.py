@@ -5,6 +5,7 @@ from dataclasses import FrozenInstanceError
 import pytest
 
 from caigou.platform.base import permissions as _base_permissions  # noqa: F401
+from caigou.platform.doc import permissions as doc_permissions  # noqa: F401
 from caigou.platform.iam.permissions import (
     BASELINE_PERMISSIONS,
     DuplicatePermissionError,
@@ -123,26 +124,30 @@ def test_module_registry_contains_spec_02_and_registered_extensions() -> None:
 def test_baseline_role_permission_mapping_merges_registered_extensions() -> None:
     mapping = baseline_role_permissions()
 
-    assert mapping["APPLICANT"] == ()
-    assert mapping["RECEIVER"] == ()
-    assert mapping["FINANCE_CLERK"] == ()
+    assert mapping["APPLICANT"] == ("attachment:create", "attachment:read")
+    assert mapping["RECEIVER"] == ("attachment:create", "attachment:read")
+    assert mapping["FINANCE_CLERK"] == ("attachment:read",)
     assert mapping["BUYER"] == (
         "supplier:read",
         "supplier:import",
         "base_data:read",
         "fx_rate:read",
         "fx_rate:register",
+        "attachment:create",
+        "attachment:read",
     )
     assert mapping["PURCHASE_MANAGER"] == (
         "supplier:read",
         "base_data:read",
         "fx_rate:read",
+        "attachment:read",
     )
     assert mapping["AUDITOR"] == (
         "iam_user:read",
         "supplier:read",
         "base_data:read",
         "fx_rate:read",
+        "attachment:read",
     )
     assert mapping["ADMIN"] == (
         "iam_user:read",

@@ -11,6 +11,9 @@ from caigou.core.config import get_settings
 from caigou.core.logging import configure_logging
 from caigou.db.session import dispose_engine
 from caigou.platform.base import permissions as _base_permissions  # noqa: F401
+from caigou.platform.doc import permissions as _doc_permissions  # noqa: F401
+from caigou.platform.doc.scan import StructuralFileScanner, UnavailableFileScanner
+from caigou.platform.doc.storage import create_object_storage
 from caigou.platform.iam.auth import create_auth_provider
 
 
@@ -20,8 +23,23 @@ configure_logging(settings.log_level)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    # 配置守卫在启动阶段执行；非法认证配置必须让应用启动失败。
+    # 配置守卫在启动阶段执行；非法认证/附件配置必须让应用启动失败。
+    settings.validate_attachment_settings()
     app.state.auth_provider = create_auth_provider(settings)
+    app.state.object_storage = create_object_storage(
+        environment=settings.environment,
+        endpoint_url=settings.s3_endpoint_url,
+        bucket=settings.s3_bucket,
+        region=settings.s3_region,
+        access_key_id=settings.s3_access_key_id,
+        secret_access_key=settings.s3_secret_access_key,
+        max_upload_bytes=settings.attachment_max_upload_bytes,
+    )
+    app.state.file_scanner = (
+        UnavailableFileScanner()
+        if settings.file_scanner == "external"
+        else StructuralFileScanner()
+    )
     yield
     await dispose_engine()
 
