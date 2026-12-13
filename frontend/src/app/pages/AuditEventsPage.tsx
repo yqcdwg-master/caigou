@@ -46,6 +46,8 @@ const EMPTY_FORM: AuditFormValues = {
   occurredTo: '',
 };
 
+const AUDIT_LIST_STALE_TIME_MS = 30_000;
+
 function formToQuery(values: AuditFormValues): AuditEventQuery {
   const query: AuditEventQuery = {};
   if (values.aggregateType.trim()) {
@@ -107,6 +109,7 @@ export function AuditEventsPage() {
   const query = useQuery<AuditEventList, ApiError>({
     queryKey: ['audit-events', applied, cursor],
     placeholderData: keepPreviousData,
+    staleTime: AUDIT_LIST_STALE_TIME_MS,
     queryFn: () =>
       listAuditEvents({
         ...applied,

@@ -117,9 +117,10 @@ describe('AuditEventsPage', () => {
     expect(requests.at(-1)?.searchParams.get('cursor')).toBe('next-page');
     expect(screen.getByText('第 2 页')).toBeInTheDocument();
 
+    const requestCountBeforeBack = requests.length;
     await user.click(screen.getByRole('button', { name: '上一页' }));
     expect(await screen.findByText('attachment.revoked')).toBeInTheDocument();
-    expect(requests.at(-1)?.searchParams.get('cursor')).toBeNull();
+    expect(requests).toHaveLength(requestCountBeforeBack);
     expect(screen.getByText('第 1 页')).toBeInTheDocument();
   });
 
@@ -148,7 +149,6 @@ describe('AuditEventsPage', () => {
   });
 
   it('非法游标报错时保留上一页结果', async () => {
-    const user = userEvent.setup();
     server.use(
       http.get(/\/api\/v1\/audit-events$/, ({ request }) => {
         const url = new URL(request.url);
@@ -177,7 +177,7 @@ describe('AuditEventsPage', () => {
 
     renderPage();
     expect(await screen.findByText('attachment.revoked')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: '下一页' }));
+    fireEvent.click(screen.getByRole('button', { name: '下一页' }));
 
     expect(await screen.findByText('VALIDATION_FAILED')).toBeInTheDocument();
     expect(screen.getByText('invalid-cursor-trace')).toBeInTheDocument();
