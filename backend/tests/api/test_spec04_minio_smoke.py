@@ -24,6 +24,12 @@ CREATOR_ID = UUID("00000000-0000-0000-0000-0000000000f1")
 SUBJECT_ID = UUID("00000000-0000-0000-0000-0000000000f2")
 SUBJECT_TYPE = "SPEC04_MINIO"
 PDF_DATA = b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\nminio-network-smoke"
+REQUIRED_SMOKE_ENV = (
+    "CAIGOU_S3_ENDPOINT_URL",
+    "CAIGOU_S3_BUCKET",
+    "CAIGOU_S3_ACCESS_KEY_ID",
+    "CAIGOU_S3_SECRET_ACCESS_KEY",
+)
 
 
 class MinioAuthorizer:
@@ -44,14 +50,24 @@ class MinioAuthorizer:
 register_subject_authorizer(SUBJECT_TYPE, MinioAuthorizer())
 
 
+def _missing_smoke_env() -> tuple[str, ...]:
+    return tuple(
+        name for name in REQUIRED_SMOKE_ENV if not os.environ.get(name, "").strip()
+    )
+
+
 def _enabled() -> bool:
-    return os.environ.get("CAIGOU_S3_SMOKE") == "1"
+    return os.environ.get("CAIGOU_S3_SMOKE") == "1" and not _missing_smoke_env()
 
 
 @pytest.fixture
 def minio_storage() -> Iterator[S3ObjectStorage]:
     if not _enabled():
-        pytest.skip("设置 CAIGOU_S3_SMOKE=1 后执行真实 MinIO 冒烟。")
+        missing = _missing_smoke_env()
+        pytest.skip(
+            "设置 CAIGOU_S3_SMOKE=1 及 "
+            f"{', '.join(missing) or '全部 MinIO 环境变量'} 后执行真实 MinIO 冒烟。"
+        )
     storage = S3ObjectStorage(
         endpoint_url=os.environ.get("CAIGOU_S3_ENDPOINT_URL", "http://localhost:9000"),
         bucket=os.environ.get("CAIGOU_S3_BUCKET", "caigou-attachments"),
@@ -180,4 +196,13 @@ async def test_real_minio_upload_read_download_and_revoke(
                     Bucket=minio_storage._bucket,
                     Key=key,
                 )
+        remaining = minio_storage._client.list_objects_v2(
+            Bucket=minio_storage._bucket,
+            Prefix=prefix,
+        )
+        assert not [
+            item
+            for item in remaining.get("Contents", [])
+            if attachment_id in str(item.get("Key") or "")
+        ]
         minio_storage._client.close()
