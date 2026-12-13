@@ -24,3 +24,27 @@ artifacts = ["design.md"]
 artifact_sha256 = ["8d92bf8fc46f40bcfbcd640cf4bdb9b6163da25a74b1fe50ef7c826edb2076fa"]
 commit_sha = ""
 reason = ""
+
+[[event]]
+gate = "requirements"
+action = "invalidated"
+at = "2026-12-13T09:40:28+08:00"
+by = "manager"
+recorded_by = "manager"
+statement = ""
+artifacts = ["requirements.md"]
+artifact_sha256 = ["15ff6c6343c59d66e11bf4f106356ae3c9f8821ce0cfd259a62b99fd900cd0f0"]
+commit_sha = ""
+reason = "TL 审查发现 AC-02 与 delivery-gate 时序冲突；Revision 2 改为两阶段 checks 口径并补充交付范围，原审批失效"
+
+[[event]]
+gate = "design"
+action = "invalidated"
+at = "2026-12-13T09:40:28+08:00"
+by = "manager"
+recorded_by = "manager"
+statement = ""
+artifacts = ["design.md"]
+artifact_sha256 = ["8d92bf8fc46f40bcfbcd640cf4bdb9b6163da25a74b1fe50ef7c826edb2076fa"]
+commit_sha = ""
+reason = "上游 requirements Revision 2 已失效本设计；release 行仍含不可执行的 H1 四 checks 口径，需 TL 修订后重新确认"
