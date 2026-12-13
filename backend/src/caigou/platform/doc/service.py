@@ -63,6 +63,8 @@ ACTION_LINK_DENIED = "attachment.link_denied"
 ACTION_DOWNLOAD_AUTHORIZED = "attachment.download_authorized"
 ACTION_DOWNLOAD_DENIED = "attachment.download_denied"
 ACTION_REVOKED = "attachment.revoked"
+ACTION_REVOKE_DENIED = "attachment.revoke_denied"
+ACTION_ACCESS_DENIED = "attachment.access_denied"
 
 REASON_OUT_OF_SCOPE = "OUT_OF_SCOPE"
 REASON_NOT_CREATOR = "NOT_CREATOR"
@@ -516,7 +518,7 @@ class DocService:
                 await self._write_audit(
                     audit,
                     principal,
-                    action=ACTION_REVOKED,
+                    action=ACTION_REVOKE_DENIED,
                     attachment_id=attachment_id,
                     after_json={"reason": REASON_IMMUTABLE},
                     reason=REASON_IMMUTABLE,
@@ -572,6 +574,14 @@ class DocService:
     ) -> Attachment:
         attachment = await self._repo.get(attachment_id, for_update=for_update)
         if attachment is None or attachment.org_id not in principal.org_ids:
+            await self._write_audit(
+                audit,
+                principal,
+                action=ACTION_ACCESS_DENIED,
+                attachment_id=attachment_id,
+                after_json={"reason": REASON_OUT_OF_SCOPE},
+                reason=REASON_OUT_OF_SCOPE,
+            )
             raise AttachmentNotFoundError(str(attachment_id))
         return attachment
 
