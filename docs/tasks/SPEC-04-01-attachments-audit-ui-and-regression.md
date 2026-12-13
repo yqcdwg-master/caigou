@@ -4,47 +4,83 @@
 task_id = "SPEC-04-01"
 title = "附件组件、审计页面与集成验收"
 spec = "SPEC-04-attachments-and-audit"
-role = "dev"
-phase = "implementation"
+role = "qa"
+phase = "qa"
 revision = 1
 created_at = "2026-12-13"
 updated_at = "2026-12-14"
 manager = "codex"
 base_branch = "main"
 allowed_paths = [
-  "docs/delivery/SPEC-04-01/implementation.md",
+  "docs/delivery/SPEC-04-01/test-report.md",
+  "docs/delivery/SPEC-04-01/release.md",
   "docs/specs/SPEC-04-attachments-and-audit/tasks.md",
-  "frontend/src/",
-  "frontend/README.md",
   "backend/tests/api/test_spec04_workflow.py",
   "backend/tests/api/test_spec04_minio_smoke.py",
-  "README.md",
+  "frontend/src/app/navigation.test.ts",
+  "frontend/src/app/pages/AuditEventsPage.test.tsx",
+  "frontend/src/shared/api/attachments.test.ts",
+  "frontend/src/shared/api/auditEvents.test.ts",
+  "frontend/src/shared/api/client.test.ts",
+  "frontend/src/shared/permissions/allowedActions.test.ts",
+  "frontend/src/shared/ui/AttachmentList.test.tsx",
+  "frontend/src/shared/ui/AttachmentUploader.test.tsx",
 ]
 forbidden_paths = [
+  "backend/src/",
+  "backend/migrations/",
+  "frontend/src/app/navigation.tsx",
+  "frontend/src/app/router.tsx",
+  "frontend/src/app/pages/AuditEventsPage.tsx",
+  "frontend/src/shared/api/attachments.ts",
+  "frontend/src/shared/api/auditEvents.ts",
+  "frontend/src/shared/api/client.ts",
+  "frontend/src/shared/ui/AttachmentList.tsx",
+  "frontend/src/shared/ui/AttachmentUploader.tsx",
+  "frontend/package.json",
+  "frontend/pnpm-lock.yaml",
   "docs/delivery/SPEC-04-01/manifest.toml",
   "docs/delivery/SPEC-04-01/approvals.toml",
   "docs/delivery/SPEC-04-01/requirements.md",
   "docs/delivery/SPEC-04-01/design.md",
   "docs/delivery/SPEC-04-01/implementation.md",
   "docs/delivery/SPEC-04-01/code-review.md",
-  "docs/delivery/SPEC-04-01/test-report.md",
-  "docs/delivery/SPEC-04-01/release.md",
-  "docs/tasks/", "docs/development/", ".github/", "tools/",
-  "backend/migrations/", ".agent-bridge/",
+  "docs/tasks/",
+  "docs/development/",
+  ".github/",
+  "tools/",
+  ".agent-bridge/",
 ]
-depends_on = ["T04-01", "T04-02", "T04-03"]
-allowed_tools = ["Read", "Write", "Edit", "Glob", "Grep", "Bash(git status:*)", "Bash(git diff:*)"]
-timeout_seconds = 1800
+depends_on = ["T04-01", "T04-02", "T04-03", "T04-04"]
+allowed_tools = [
+  "Read",
+  "Write",
+  "Edit",
+  "Glob",
+  "Grep",
+  "Bash(git status:*)",
+  "Bash(git diff:*)",
+  "Bash(git log:*)",
+  "Bash(git show:*)",
+  "Bash(rg:*)",
+  "Bash(python3:*)",
+  "Bash(node:*)",
+  "Bash(pnpm:*)",
+  "Bash(uv run:*)",
+  "Bash(curl:*)",
+]
+timeout_seconds = 3600
 verification = [
   "cd backend && uv run ruff check .",
   "cd backend && uv run mypy src",
+  "cd backend && uv run pytest tests/api/test_attachments.py tests/api/test_attachment_links.py tests/api/test_audit_events.py tests/api/test_spec04_workflow.py",
+  "cd backend && CAIGOU_TEST_DATABASE_URL=postgresql+asyncpg://caigou:caigou@localhost:5432/caigou_test uv run pytest",
   "cd frontend && pnpm lint",
   "cd frontend && pnpm typecheck",
-  "cd backend && uv run pytest tests/api/test_attachments.py tests/api/test_attachment_links.py tests/api/test_audit_events.py",
-  "cd frontend && pnpm test Attachment AuditEvents navigation allowedActions",
-  "cd backend && CAIGOU_TEST_DATABASE_URL=postgresql+asyncpg://caigou:caigou@localhost:5432/caigou_test uv run pytest",
   "cd frontend && pnpm test",
   "cd frontend && pnpm build",
+  "test -s docs/delivery/SPEC-04-01/test-report.md",
+  "test -s docs/delivery/SPEC-04-01/release.md",
 ]
 -->
 
@@ -73,10 +109,9 @@ T04-04 包含两项可独立验收的能力，T04-05 跨三个子系统，按经
 
 ## 交付物
 
-经理维护契约、任务记录、manifest.toml 和 approvals.toml。当前 PM 只提交 requirements.md。
-确认需求后 TL 交付 design.md；确认技术方案后 Dev 按步骤提交实现、单测和 implementation.md。
-TL 对完整差异出具 code-review.md 并通过后，QA 独立执行回归，提交验收证据、test-report.md 和 release.md。
-交接时由经理更新本契约角色、路径和工具，后续阶段不继承写权限。所有阶段材料归入 docs/delivery/SPEC-04-01/。
+QA 只提交 `test-report.md`、`release.md`，并在实际测试完成后更新 SPEC-04
+`tasks.md` 的 T04-05 状态与证据。现有需求、设计、实现、代码审查、审批、契约和产品代码
+均为只读输入。若测试需要调整既有验收用例，只能在允许的测试文件内修改并重新运行受影响回归。
 
 ## 禁止事项
 
@@ -86,11 +121,14 @@ TL 对完整差异出具 code-review.md 并通过后，QA 独立执行回归，�
 
 ## 验证
 
-经理以 bridge 执行器预检 verification，交付前按顺序执行并核实无漏测。PM 阶段核对故事、验收条件、依赖和非目标。
-数据库地址仅对应 README 的本地专用测试库。QA 另需记录 PostgreSQL 升级、回退、再升级和 MinIO 实际传输结果，
-附手工验收步骤及脱敏样例。任何失败、跳过或环境缺口均须单列，未解决不得申请上线。
+QA 按 `verification` 顺序执行静态检查、定向测试和全量门禁，并独立核对精确 head。
+数据库地址仅对应 README 的本地专用测试库。QA 另需显式执行真实 MinIO 冒烟，记录
+PostgreSQL 升级、回退、再升级和对象清理结果，附手工验收步骤及脱敏样例。任何失败、跳过
+或环境缺口均须单列，未解决不得给出 PASS 或申请上线。
 
 ## 报告格式
 
 按交付编号、子任务、revision 列状态、文件清单、提交、实际命令与结果、偏差、风险及阻塞。
-Dev 逐项给出自测证据，QA 汇总验收覆盖、集成结果、回滚和 dry-run 清单。
+QA 在 `test-report.md` 映射 AC-01～AC-10、缺陷与残余风险，在 `release.md` 给出发布前
+检查、发布 dry-run、回滚、监控和 go/no-go 建议。两份报告均不得宣称已获上线批准或已执行
+真实生产发布。
