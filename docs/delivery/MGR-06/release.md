@@ -1,20 +1,30 @@
-# MGR-06 发布清单（QA Revision 1）
+# MGR-06 发布清单（QA Revision 2）
 
 | 项目 | 内容 |
 | --- | --- |
 | 任务号 | MGR-06 |
-| Revision | 1 |
+| Revision | 2 |
 | Spec | MGR |
 | 阶段 | 发布准备（qa） |
 | 角色 | QA（受开发经理管理） |
 | 日期 | 2026-12-13 |
+| QA 输入代码 head | `49eea45`（`chore(manager): record MGR-06 qa stage`） |
+| 实际读取 CI 的 PR head | `49eea451b0e120027237683d936a1bc9019913af`（`task/MGR-06` → `main`，Draft PR #7） |
 | 目标分支 | `task/MGR-06` → `main`（Draft PR #7） |
 | `release_mode` | **`dry-run`** |
-| 依据 | [`requirements.md`](requirements.md)（Revision 2）、[`design.md`](design.md)（Revision 3）、[`implementation.md`](implementation.md)（Revision 5）、[`code-review.md`](code-review.md)（Revision 4，`PASS`）、[`test-report.md`](test-report.md) |
+| 依据 | [`requirements.md`](requirements.md)（Revision 2）、[`design.md`](design.md)（Revision 3）、[`implementation.md`](implementation.md)（Revision 5）、[`code-review.md`](code-review.md)（Revision 4，`PASS`）、[`test-report.md`](test-report.md)（Revision 2，`PASS`）、[`MANAGER_PLAYBOOK.md`](../../development/MANAGER_PLAYBOOK.md)（v1.2） |
+| 上一轮清单 | 本文件 Revision 1（基于 head `73ac3f4`，记录 `frontend` 阻断与 D1 未关闭） |
 
 > 本清单只描述发布范围、dry-run 步骤、检查项与回滚方案，供经理在获得用户 `批准上线` 后执行。
 > **真实生产部署不在本任务授权范围内**：本轮“批准上线”仅授权合并 `main` 与执行发布 dry-run，
 > 不触发真实生产部署、生产迁移、DNS/证书变更或客户通知。QA 不决定是否上线。
+
+## 0. 修订记录
+
+| Revision | 日期 | 变更摘要 |
+| --- | --- | --- |
+| 1 | 2026-12-13 | 基于 head `73ac3f4` 的清单；记录 `frontend` 失败与当时尚未关闭的 D1。 |
+| 2 | 2026-12-13 | 与实际 head `49eea45` 的 checks 及 [`test-report.md`](test-report.md) Revision 2 对齐：删除旧版基于 head `73ac3f4` 的过期阻断结论；改为记录 D1 已由精确 head `49eea45` 的 `frontend` attempt 3 成功关闭；保留 flaky 根因未修复的残余风险；更新发布门禁、检查项、head 证据与上线前待办；`release_mode`、回滚方案与未授权边界不变。 |
 
 ## 1. 发布范围
 
@@ -38,15 +48,36 @@
 5. 四 checks 全绿后由经理标记 PR Ready；Ready 后不得再推送任何 commit。
 6. 标记 Ready 后运行 `run-release-check`，通过后再 `merge-delivery`。
 
-> **当前阻断项**：截至本清单编写时，PR head `73ac3f4` 的 `frontend` check 为 `FAILURE`
-> （详见 [`test-report.md`](test-report.md) §4）。在该 check 转为 `SUCCESS` 前，第 4 项不成立，
-> **不得请求 `release` 审批，也不得合并**。
+### 2.1 当前 head 的 checks（实际读取）
+
+本清单编写时 PR head 为 `49eea451b0e120027237683d936a1bc9019913af`（短 SHA `49eea45`），由
+`gh pr view 7`、`gh pr checks 7`、`gh run view <run> --json ...` 实际读取：
+
+| Check | 状态 | 用时 | run / job | 判定 |
+| --- | --- | --- | --- | --- |
+| `backend` | `pass` | 1m43s | `49067718418` / `150933883146` | 通过 |
+| `frontend` | `pass` | 58s | `49067718405` / `150934934131`（attempt 3） | 通过；D1 关闭 |
+| `agent-bridge` | `pass` | 23s | `49067718434` / `150933887785` | 通过 |
+| `delivery-gate` | `fail` | 11s | `49067718463` / `150933883497` | 预期未就绪失败；**未通过，不得声称 `SUCCESS`** |
+
+- 三个代码 checks 在精确 head `49eea45` 上均为 `SUCCESS`；`delivery-gate` 的 6 个失败项
+  （`manifest:status`、`quality_gate:code_review`、`quality_gate:tests`、`quality_gate:delivery_gate`、
+  `gate:release`、`release:commit`）全部属于 `MANAGER_PLAYBOOK.md` §4.1 的预期未就绪集合，
+  未发现哈希不匹配、契约解析失败、分支/PR 形状错误或基础设施失败（详见 [`test-report.md`](test-report.md) §4.2）。
+- **D1 关闭记录**：Revision 1 在 head `73ac3f4` 上记录的 `frontend` 失败（156/156 用例通过，
+  teardown 抛出 unhandled `ReferenceError: window is not defined`）已关闭——依据是精确 head `49eea45`
+  上 run `49067718405` attempt 3 的 `frontend` 为 `SUCCESS`，不是“失败已消失”。
+- **flaky 事实保留**：同一 head 的 attempt 1、attempt 2 仍以同一 teardown 错误失败，根因未修复；
+  是否满足 §4.1 第一阶段“无已知 flaky”由经理结合 flaky 记录判定，QA 不代为判定。
+- **head 会变化**：提交本清单后 PR head 将不再是 `49eea45`，经理必须在新的审批绑定 `H1` 上重新读取
+  四个必需 checks，不得沿用本文的历史结果。
 
 ## 3. dry-run 发布步骤
 
 以下步骤仅在获得 `批准上线` 后由经理执行；`release_mode = dry-run`，**不执行真实生产部署**。
 
-1. **确认前置**：核对 §2 六项全部满足；记录 `H1 = git rev-parse HEAD` 与两份产物的 SHA-256。
+1. **确认前置**：核对 §2 六项全部满足；记录 `H1 = git rev-parse HEAD` 与两份产物的 SHA-256；
+   在新 `H1` 上重新读取三个代码 checks 与 `delivery-gate` 预期未就绪状态。
 2. **记录审批**：写入 `release` approved 事件，`artifacts = ["test-report.md", "release.md"]`，
    `commit_sha = H1`；状态置 `RELEASE_APPROVED`；按静态证据链置 `quality_gates`。
 3. **形成 `H2`**：`publish-stage` 提交 [`approvals.toml`](approvals.toml) 与 [`manifest.toml`](manifest.toml)；
@@ -64,9 +95,11 @@
 合并前：
 
 - [ ] 用户已明确 `批准上线`，审批覆盖 PR 完整 diff（v1.1 + v1.2）
-- [ ] `H1` 上 `backend`、`frontend`、`agent-bridge` 三个代码 checks 为 `SUCCESS`
-- [ ] `delivery-gate` 失败项仅属预期未就绪集合，无真实失败
-- [ ] [`test-report.md`](test-report.md)、[`release.md`](release.md) 已落盘且哈希固定
+- [ ] 审批绑定 `H1` 上 `backend`、`frontend`、`agent-bridge` 三个代码 checks 为 `SUCCESS`
+      （须在提交本清单后的新 head 上重新读取；`49eea45` 的历史绿不构成新 head 的证据）
+- [ ] 同一 `H1` 上 `delivery-gate` 失败项仅属预期未就绪集合，无真实失败；未声称其已 `SUCCESS`
+- [ ] 经理已结合 flaky 记录判定 `frontend` 的 teardown flaky 是否满足“无已知 flaky”，并在申请包中如实说明
+- [ ] [`test-report.md`](test-report.md)（Revision 2，`PASS`）、[`release.md`](release.md)（Revision 2）已落盘且哈希固定
 - [ ] `quality_gates` 三项依据静态证据链置为 `passed`，非 `run-release-check` 输出
 - [ ] `publish-stage` 后 `H2^ == H1`，`H1..H2` 只改 [`approvals.toml`](approvals.toml) 与 [`manifest.toml`](manifest.toml)
 - [ ] `H2` 上四个必需 checks 全部 `SUCCESS`
@@ -93,11 +126,12 @@
 
 ## 6. 上线前待办
 
-- [ ] 关闭 [`test-report.md`](test-report.md) §7.1 的 D1：使 `frontend` check 在精确 head 上转为 `SUCCESS`
-      （重跑或新 head），并复核 `delivery-gate` 仍仅为预期未就绪失败。
+- [ ] 在本清单提交后的新 head 上重新读取四个必需 checks：确认 `backend`、`frontend`、`agent-bridge`
+      为 `SUCCESS`，`delivery-gate` 仍仅为预期未就绪失败；不得沿用 `49eea45` 的历史结果。
 - [ ] 经理在 `release` 审批申请包中写明：PR 完整 diff 同时包含 v1.1 与 v1.2、`main` 尚无 v1.1 基线、
-      三个代码 checks 结果、`delivery-gate` 预期未就绪状态、`H2` 四 checks 全绿才合并的判定条件。
-- [ ] 记录 `H1` 短 SHA 与两份产物 SHA-256 前 12 位，供用户一次判断。
+      三个代码 checks 结果、`delivery-gate` 预期未就绪状态、`frontend` teardown flaky 的已知复发风险，
+      以及“`H2` 四 checks 全绿才合并”的判定条件。
+- [ ] 记录审批绑定 `H1` 短 SHA 与两份产物 SHA-256 前 12 位，供用户一次判断。
 - [ ] 在可访问 bridge 数据的环境补证附录 C 的逐 job 精确时长（本 worktree 的 `delivery.json` 不可读），
       不得凭推测填写。
 
@@ -109,10 +143,14 @@
 
 ## 8. 残余风险
 
-- **D1 未关闭前不可发布**：`frontend` 失败与 SPEC-03 记录的前端 flaky 同类；MGR-06 未修复该根因，
-  规则只能降低复发概率。
+- **前端 CI flaky 根因未修复**：D1 的关闭依据是精确 head `49eea45` 上 `frontend` 最新 attempt（attempt 3）
+  为 `SUCCESS`，而同一 head 的 attempt 1、attempt 2 仍以同一 teardown 错误失败；该 flaky 与 SPEC-03
+  记录的两次前端 CI 失败同类，MGR-06 未修改前端，根因不在本任务范围。任何新 head 都可能再次命中，
+  必须重新读取 checks，不得把“曾通过”当作当前 head 的绿。
 - **PR 同时含 v1.1 与 v1.2**：若用户希望拆分交付，需先合并 v1.1 并重新确认需求与审批，届时 `H1` 覆盖面随之变化。
 - **`delivery-gate` 实现依赖**：两阶段口径以当前 `tools/agent_bridge/delivery_gate.py` 为准；若未来改为 gate-aware
   模式，手册 §4.1、§5.6、§7.2/§7.3 必须同步更新。
-- **证据限制**：`3102926` 的历史 check-runs 未直接读取；以当前 PR head `73ac3f4` 的等价 checks 为证据，
-  未虚构 run 编号或结论。
+- **证据限制**：本清单只读取当前 PR head `49eea45` 的 checks；`3102926`、`783dbbc` 的历史 check-runs 未直接读取，
+  以当前 head 的等价 checks 为证据，未虚构 run 编号或结论。提交本清单后必须在新 head 上重新取证。
+- **审批尚未发生**：`release` gate 尚无批准事件；本清单不构成任何审批或上线判断，`run-release-check` 未运行，
+  也不声称其通过。
