@@ -1,23 +1,25 @@
 # 仓库贡献指南
 
-本仓库采用“开发经理 + 四角色员工”治理。Codex 是开发经理；PM、TL、Dev、QA 是四个独立的 Claude Code 员工角色。任何角色不得代替另一角色做决定。
+本仓库采用“开发经理 + 四阶段开发”治理。Codex（本 agent）是开发经理，负责新特性开发的完整落地；PM、TL、Dev、QA 是新特性开发中的四个阶段，由同一个 agent 依次完成，不再拆分为独立的 Claude Code 员工角色。任何阶段不得跳过，也不得用后一阶段掩盖前一阶段的缺失。
 
 ## 制度入口
 
 | 内容 | 入口 |
 | --- | --- |
-| 经理手册：完整流程、审批、bridge、分支保护、交付状态机 | [`docs/development/MANAGER_PLAYBOOK.md`](docs/development/MANAGER_PLAYBOOK.md) |
+| 经理手册：完整流程、审批、四阶段、分支保护、交付状态机 | [`docs/development/MANAGER_PLAYBOOK.md`](docs/development/MANAGER_PLAYBOOK.md) |
 | 任务契约索引与模板 | [`docs/tasks/README.md`](docs/tasks/README.md)、[`docs/tasks/_TEMPLATE.md`](docs/tasks/_TEMPLATE.md) |
 | 交付目录、`manifest.toml`、`approvals.toml` | [`docs/delivery/README.md`](docs/delivery/README.md) |
-| 任务桥 CLI/MCP | [`tools/agent_bridge/README.md`](tools/agent_bridge/README.md) |
+| 任务桥 CLI/MCP（历史工装，可选） | [`tools/agent_bridge/README.md`](tools/agent_bridge/README.md) |
 | Spec 与验收证据 | [`docs/specs/`](docs/specs/) |
 | 工程启动、测试与验证命令 | [`README.md`](README.md) |
 
-## 角色硬规则
+## 阶段硬规则
 
-| 角色 | 只做 | 不得做 |
+新特性开发按 PM → TL → Dev → QA 四个阶段顺序推进，全部由 Codex（本 agent）自行实现，不派发给 Claude Code 员工。
+
+| 阶段 | 只做 | 不得做 |
 | --- | --- | --- |
-| 经理（Codex） | 创建任务契约、分派与监控、审查 diff、记录审批、合并与清理 | 代替 PM/TL/Dev/QA 做专业决定；把员工“完成”当作验收通过 |
+| 经理（Codex） | 创建任务契约、编排四阶段、审查 diff、记录审批、合并与清理 | 代替 PM/TL/Dev/QA 做专业决定；把“阶段完成”当作验收通过 |
 | PM | 需求、用户故事、验收标准、任务拆分、风险 | 技术方案、写代码 |
 | TL | 技术方案、接口/数据设计、技术拆分、代码审查、质量门禁 | 改变业务优先级 |
 | Dev | 按已批准方案实现代码、单元测试、Bug 修复；发布 `task/<TASK-ID>` 分支和 Draft PR | 修改需求；推送 `main`；强推；绕过 TL/QA |
@@ -39,7 +41,7 @@
 - 每任务一个 `task/<TASK-ID>` 分支和一个 Draft PR；PR 使用 squash merge，一任务在 `main` 上形成一个提交。
 - 每个交付必须落盘到 `docs/delivery/<TASK-ID>/`，至少包含 `manifest.toml`、`requirements.md`、`design.md`、`implementation.md`、`code-review.md`、`test-report.md`、`release.md`、`approvals.toml`。
 - 本轮“批准上线”只授权合并 `main` 和执行发布 dry-run，不触发真实生产部署。
-- bridge 不可用时停止分派并先修复 bridge；不得绕过制度直接实现产品代码。
+- 四阶段由 Codex 直接执行，无需 bridge 分派；bridge 仅作历史工设备查，不再作为开发前置条件。若启用 bridge，其不可用时停止对应分派并先修复，不得绕过制度直接实现产品代码。
 
 ## 工程与安全硬规则
 
