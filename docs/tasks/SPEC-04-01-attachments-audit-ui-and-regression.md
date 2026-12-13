@@ -4,18 +4,18 @@
 task_id = "SPEC-04-01"
 title = "附件组件、审计页面与集成验收"
 spec = "SPEC-04-attachments-and-audit"
-role = "pm"
-phase = "requirements"
+role = "tl"
+phase = "design"
 revision = 1
 created_at = "2026-12-13"
 updated_at = "2026-12-13"
 manager = "codex"
 base_branch = "main"
-allowed_paths = ["docs/delivery/SPEC-04-01/requirements.md"]
+allowed_paths = ["docs/delivery/SPEC-04-01/design.md"]
 forbidden_paths = [
   "docs/delivery/SPEC-04-01/manifest.toml",
   "docs/delivery/SPEC-04-01/approvals.toml",
-  "docs/delivery/SPEC-04-01/design.md",
+  "docs/delivery/SPEC-04-01/requirements.md",
   "docs/delivery/SPEC-04-01/implementation.md",
   "docs/delivery/SPEC-04-01/code-review.md",
   "docs/delivery/SPEC-04-01/test-report.md",
