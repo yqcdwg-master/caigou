@@ -1,0 +1,14 @@
+schema_version = 1
+task_id = "T04-01"
+
+[[event]]
+gate = "requirements"
+action = "approved"
+at = "2026-12-13T16:00:52+08:00"
+by = "user"
+recorded_by = "manager"
+statement = "确认需求"
+artifacts = ["requirements.md"]
+artifact_sha256 = ["9ab362667543875a0bba299042d1cb5e86a7d05619a17acc53baed9e1a7885d8"]
+commit_sha = ""
+reason = ""
