@@ -99,6 +99,9 @@ class Settings(BaseSettings):
     attachment_download_url_ttl_seconds: int = 300
     attachment_max_upload_bytes: int = 52_428_800
     file_scanner: str = "structural"
+    audit_query_default_limit: int = 50
+    audit_query_max_limit: int = 200
+    audit_export_max_rows: int = 10_000
 
     auth_provider: str = "local"
     auth_token_kind: str | None = None
@@ -128,6 +131,18 @@ class Settings(BaseSettings):
         if self.provider_name == "dex":
             return "id_token"
         return "access_token_jwt"
+
+    def validate_audit_settings(self) -> None:
+        if self.audit_query_default_limit <= 0:
+            raise AuthConfigurationError("CAIGOU_AUDIT_QUERY_DEFAULT_LIMIT 必须大于 0")
+        if self.audit_query_max_limit <= 0:
+            raise AuthConfigurationError("CAIGOU_AUDIT_QUERY_MAX_LIMIT 必须大于 0")
+        if self.audit_query_default_limit > self.audit_query_max_limit:
+            raise AuthConfigurationError(
+                "CAIGOU_AUDIT_QUERY_DEFAULT_LIMIT 不能大于 CAIGOU_AUDIT_QUERY_MAX_LIMIT"
+            )
+        if self.audit_export_max_rows <= 0:
+            raise AuthConfigurationError("CAIGOU_AUDIT_EXPORT_MAX_ROWS 必须大于 0")
 
     def validate_attachment_settings(self) -> None:
         if self.file_scanner not in {"structural", "external"}:

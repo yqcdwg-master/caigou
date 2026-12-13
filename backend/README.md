@@ -2,7 +2,7 @@
 
 FastAPI + Pydantic v2 + SQLAlchemy 2.0 async + asyncpg + Alembic + PostgreSQL 16。
 
-覆盖 SPEC-00/01 工程基础、SPEC-02 IAM 数据面、SPEC-03 基础数据以及 SPEC-04 附件平台（上传、绑定、下载、撤销）：OIDC 令牌校验、`Principal`、`GET /api/v1/me`、IAM 用户只读查询、数据范围与安全审计、附件上传意图与对象存储。业务申请、订单等 API 在后续 Spec 中增加。
+覆盖 SPEC-00/01 工程基础、SPEC-02 IAM 数据面、SPEC-03 基础数据以及 SPEC-04 附件与审计平台（上传、绑定、下载、撤销、审计查询/导出）：OIDC 令牌校验、`Principal`、`GET /api/v1/me`、IAM 用户只读查询、数据范围与安全审计、附件上传意图与对象存储。业务申请、订单等 API 在后续 Spec 中增加。
 
 ## 前置条件
 
@@ -78,6 +78,8 @@ curl -s http://localhost:8000/api/v1/health/ready
 | `GET` | `/api/v1/attachments/{id}/links` | Bearer + `attachment:read` | 查询附件关联 |
 | `POST` | `/api/v1/attachments/{id}/download-url` | Bearer + `attachment:download` | 授权后签发短期下载地址 |
 | `POST` | `/api/v1/attachments/{id}/revoke` | Bearer + `attachment:revoke` | 撤销附件并保留元数据 |
+| `GET` | `/api/v1/audit-events` | Bearer + `audit:read` | 按单据/操作人/动作/时间查询审计，游标分页 |
+| `GET` | `/api/v1/audit-events/export` | Bearer + `audit:export` | 有界 CSV 导出并写导出审计 |
 
 认证请求头：
 
@@ -116,6 +118,9 @@ Authorization: Bearer <token>
 | `CAIGOU_ATTACHMENT_DOWNLOAD_URL_TTL_SECONDS` | `300` | 下载签名 URL 有效期 |
 | `CAIGOU_ATTACHMENT_MAX_UPLOAD_BYTES` | `52428800` | 单文件大小上限（50 MB） |
 | `CAIGOU_FILE_SCANNER` | `structural` | `structural` 结构校验或 `external` 外部扫描引擎 |
+| `CAIGOU_AUDIT_QUERY_DEFAULT_LIMIT` | `50` | 审计查询默认页大小 |
+| `CAIGOU_AUDIT_QUERY_MAX_LIMIT` | `200` | 审计查询最大页大小 |
+| `CAIGOU_AUDIT_EXPORT_MAX_ROWS` | `10000` | 单次同步导出行数上限 |
 
 Compose 默认把 PostgreSQL 映射到本机 `5432`。如端口冲突，在仓库根目录执行：
 
