@@ -1,0 +1,110 @@
+schema_version = 1
+task_id = "MGR-06"
+
+[[event]]
+gate = "requirements"
+action = "approved"
+at = "2026-12-13T09:08:31+08:00"
+by = "user"
+recorded_by = "manager"
+statement = "确认需求"
+artifacts = ["requirements.md"]
+artifact_sha256 = ["15ff6c6343c59d66e11bf4f106356ae3c9f8821ce0cfd259a62b99fd900cd0f0"]
+commit_sha = ""
+reason = ""
+
+[[event]]
+gate = "design"
+action = "approved"
+at = "2026-12-13T09:19:08+08:00"
+by = "user"
+recorded_by = "manager"
+statement = "确认技术方案"
+artifacts = ["design.md"]
+artifact_sha256 = ["8d92bf8fc46f40bcfbcd640cf4bdb9b6163da25a74b1fe50ef7c826edb2076fa"]
+commit_sha = ""
+reason = ""
+
+[[event]]
+gate = "requirements"
+action = "invalidated"
+at = "2026-12-13T09:40:28+08:00"
+by = "manager"
+recorded_by = "manager"
+statement = ""
+artifacts = ["requirements.md"]
+artifact_sha256 = ["15ff6c6343c59d66e11bf4f106356ae3c9f8821ce0cfd259a62b99fd900cd0f0"]
+commit_sha = ""
+reason = "TL 审查发现 AC-02 与 delivery-gate 时序冲突；Revision 2 改为两阶段 checks 口径并补充交付范围，原审批失效"
+
+[[event]]
+gate = "design"
+action = "invalidated"
+at = "2026-12-13T09:40:28+08:00"
+by = "manager"
+recorded_by = "manager"
+statement = ""
+artifacts = ["design.md"]
+artifact_sha256 = ["8d92bf8fc46f40bcfbcd640cf4bdb9b6163da25a74b1fe50ef7c826edb2076fa"]
+commit_sha = ""
+reason = "上游 requirements Revision 2 已失效本设计；release 行仍含不可执行的 H1 四 checks 口径，需 TL 修订后重新确认"
+
+[[event]]
+gate = "requirements"
+action = "approved"
+at = "2026-12-13T09:43:59+08:00"
+by = "user"
+recorded_by = "manager"
+statement = "确认需求"
+artifacts = ["requirements.md"]
+artifact_sha256 = ["2ed550824ecf2a4b06e724c77ac7089764384c65415af46ee577729f4e62f7ba"]
+commit_sha = ""
+reason = ""
+
+[[event]]
+gate = "design"
+action = "approved"
+at = "2026-12-13T09:59:30+08:00"
+by = "user"
+recorded_by = "manager"
+statement = "确认技术方案"
+artifacts = ["design.md"]
+artifact_sha256 = ["abe26f34db6656177eca2ffbefdf78a0c7a462f5ab54d8d212a998ff23c31611"]
+commit_sha = ""
+reason = ""
+
+[[event]]
+gate = "design"
+action = "invalidated"
+at = "2026-12-13T11:09:06+08:00"
+by = "user"
+recorded_by = "manager"
+statement = ""
+artifacts = ["design.md"]
+artifact_sha256 = ["abe26f34db6656177eca2ffbefdf78a0c7a462f5ab54d8d212a998ff23c31611"]
+commit_sha = ""
+reason = "TL 复审在 MANAGER_PLAYBOOK §4.1 发现 release 审批前 run-release-check 的新循环依赖，并指出 design r2 §4.2 的 quality_gates 置位口径同源；需修订设计后重新取得用户确认"
+
+[[event]]
+gate = "design"
+action = "approved"
+at = "2026-12-13T12:09:04+08:00"
+by = "user"
+recorded_by = "manager"
+statement = "确认技术方案"
+artifacts = ["design.md"]
+artifact_sha256 = ["d38444292aa3f7c632e388ead8d3adb8da59697d28d89cbfae7ce3166b5c9363"]
+commit_sha = ""
+reason = ""
+
+[[event]]
+gate = "release"
+action = "approved"
+at = "2026-12-13T15:12:39+08:00"
+by = "user"
+recorded_by = "manager"
+statement = "批准上线"
+artifacts = ["test-report.md", "release.md"]
+artifact_sha256 = ["b3d28ee4094819e43b67848d5f05ec7c871adafdd4c68e0a266ae0d68baec4f0", "49ee21ab12b32be336ae15c1b6367a210f3cb9f3246836454867105e2e397640"]
+commit_sha = "27272ecd90993219d8cbc31101dffdee4b0c54c8"
+reason = ""
