@@ -311,6 +311,7 @@ async def test_missing_permission_and_cross_org(
     base_api_client: httpx.AsyncClient,
     as_principal: Callable[[Principal], None],
     doc_storage: InMemoryObjectStorage,
+    audit_sink: Any,
     hq_id: UUID,
     org2_id: UUID,
 ) -> None:
@@ -329,3 +330,6 @@ async def test_missing_permission_and_cross_org(
         "/api/v1/attachments/upload-intents", json=_body(org_id=org2_id)
     )
     _assert_problem(cross_org, status=403, code="DATA_SCOPE_DENIED")
+    assert any(
+        event.action == "attachment.upload_denied" for event in audit_sink.events
+    )

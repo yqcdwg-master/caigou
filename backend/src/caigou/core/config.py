@@ -134,6 +134,10 @@ class Settings(BaseSettings):
             raise AuthConfigurationError(
                 f"CAIGOU_FILE_SCANNER 必须是 structural 或 external，当前为 {self.file_scanner!r}"
             )
+        if is_production(self.environment) and self.file_scanner != "external":
+            raise AuthConfigurationError(
+                "生产环境必须配置 CAIGOU_FILE_SCANNER=external 并接入真实扫描引擎"
+            )
         if self.attachment_upload_url_ttl_seconds <= 0:
             raise AuthConfigurationError(
                 "CAIGOU_ATTACHMENT_UPLOAD_URL_TTL_SECONDS 必须大于 0"

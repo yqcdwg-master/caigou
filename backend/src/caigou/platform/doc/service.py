@@ -49,6 +49,7 @@ ACTION_UPLOAD_INTENT_CREATED = "attachment.upload_intent_created"
 ACTION_UPLOAD_COMPLETED = "attachment.upload_completed"
 ACTION_UPLOAD_REJECTED = "attachment.upload_rejected"
 ACTION_METADATA_DENIED = "attachment.metadata_denied"
+ACTION_UPLOAD_DENIED = "attachment.upload_denied"
 
 REASON_OUT_OF_SCOPE = "OUT_OF_SCOPE"
 REASON_NOT_CREATOR = "NOT_CREATOR"
@@ -94,7 +95,7 @@ class DocService:
             sha256=command.sha256,
             max_bytes=self._max_upload_bytes,
         )
-        org_id = self._resolve_org(principal, command.org_id)
+        org_id = await self._resolve_org(principal, command.org_id, audit)
 
         attachment_id = uuid.uuid4()
         now = datetime.now(UTC)
@@ -277,15 +278,26 @@ class DocService:
             raise AttachmentNotFoundError(str(attachment_id))
         return _view(attachment)
 
-    def _resolve_org(
-        self, principal: Principal, requested: uuid.UUID | None
+    async def _resolve_org(
+        self,
+        principal: Principal,
+        requested: uuid.UUID | None,
+        audit: AuditContext,
     ) -> uuid.UUID:
-        if not principal.org_ids:
-            raise AttachmentNotFoundError("no-org")
+        if not principal.org_ids or (
+            requested is not None and requested not in principal.org_ids
+        ):
+            await self._write_audit(
+                audit,
+                principal,
+                action=ACTION_UPLOAD_DENIED,
+                attachment_id=requested or principal.user_id,
+                after_json={"reason": REASON_OUT_OF_SCOPE},
+                reason=REASON_OUT_OF_SCOPE,
+            )
+            raise AttachmentNotFoundError(str(requested))
         if requested is None:
             return min(principal.org_ids, key=lambda value: value.int)
-        if requested not in principal.org_ids:
-            raise AttachmentNotFoundError(str(requested))
         return requested
 
     async def _reject(
