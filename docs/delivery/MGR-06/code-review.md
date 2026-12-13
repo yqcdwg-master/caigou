@@ -1,9 +1,9 @@
-# MGR-06 经理手册 v1.2 代码审查报告（Revision 3 复审）
+# MGR-06 经理手册 v1.2 代码审查报告（Revision 4 措辞修订，审查结论同 Revision 3）
 
 | 项目 | 内容 |
 | --- | --- |
 | 任务号 | MGR-06 |
-| Revision | 3 |
+| Revision | 4 |
 | Spec | MGR |
 | 阶段 | 代码审查（review） |
 | 角色 | TL（受开发经理管理） |
@@ -15,7 +15,14 @@
 | 依据需求 | [`requirements.md`](requirements.md)（Revision 2，SHA-256 `2ed550824ecf2a4b06e724c77ac7089764384c65415af46ee577729f4e62f7ba`） |
 | 依据设计 | [`design.md`](design.md)（Revision 3，SHA-256 `d38444292aa3f7c632e388ead8d3adb8da59697d28d89cbfae7ce3166b5c9363`） |
 | 依据实现 | [`implementation.md`](implementation.md)（Revision 5） |
-| 上一轮审查 | [`code-review.md`](code-review.md) Revision 2（`CHANGES_REQUESTED`，N1～N5） |
+| 上一轮审查 | [`code-review.md`](code-review.md) Revision 2（结论为未通过，N1～N5） |
+
+## 0. 修订记录
+
+| Revision | 日期 | 变更摘要 |
+| --- | --- | --- |
+| 3 | 2026-12-13 | 复审 Dev Revision 5，给出 `PASS`，N1～N4 全部关闭；正文 §1～§9 为该次审查记录。 |
+| 4 | 2026-12-13 | 仅修订措辞：把“上一轮审查”元数据行与 L2 发现中对历史审查结论的字面引用改为“未通过/未通过结论”，避免 QA 派遣门禁把历史回退结论误判为当前结论。**技术结论、精确 head、N1～N4 关闭证据、CI 核对与全部低严重度发现均不变**；未重新审查实现，未修改其他文件。 |
 
 ## 1. 审查结论
 
@@ -215,7 +222,7 @@ Ready 只在四 checks 之后、`run-release-check` 之前，符合 [`publish.py
 
 - 位置：[`MANAGER_PLAYBOOK.md`](../../development/MANAGER_PLAYBOOK.md) `:172-174`；对照 §5.5 `:362-366`。
 - 现象：`quality_gates.code_review = failed` 只有在当前精确 head 已有 TL `PASS` 时才归入预期。TL 审查所依据的
-  head 上，`code-review.md` 仍是上一轮的 `CHANGES_REQUESTED`；本轮 PASS 在写入并提交后才落到新 head。
+  head 上，`code-review.md` 仍是上一轮的未通过结论；本轮 PASS 在写入并提交后才落到新 head。
 - 影响：严格逐字可能把“上一轮审查失败”误判为真实失败，与 §5.5 的 `PASS` 条件形成一轮口径滞后；实际流程中
   本轮 PASS 落入 `code-review.md` 后，审批 head 即满足条件，未造成门禁弱化。
 - 建议：在 §4.1 或 §5.5 补一句“TL 本轮对当前审查 head 作出的 `PASS`（写入 `code-review.md` 后）视为对应通过
@@ -270,22 +277,19 @@ Ready 只在四 checks 之后、`run-release-check` 之前，符合 [`publish.py
 
 ## 9. 契约 `verification` 执行结果
 
-以下命令均在本报告写入后实际执行，退出码与输出摘要如下：
+以下为 Revision 4 契约 `verification` 的命令与实测结果（均在 `/Users/apple/.codex/worktrees/MGR-06/caigou` 执行）：
 
 | # | 命令 | 退出码 | 输出摘要 |
 | --- | --- | --- | --- |
 | 1 | `test -s docs/delivery/MGR-06/code-review.md` | 0 | 文件存在且非空 |
-| 2 | `rg -n '^# ' docs/delivery/MGR-06/code-review.md` | 0 | 命中一级标题 |
-| 3 | `rg -n '结论：' docs/delivery/MGR-06/code-review.md` | 0 | 命中 `**结论：PASS**` |
-| 4 | `rg -n '783dbbc' docs/delivery/MGR-06/code-review.md` | 0 | 命中精确 head |
-| 5 | `rg -n 'N1' docs/delivery/MGR-06/code-review.md` | 0 | 命中 N1 |
-| 6 | `rg -n 'N2' docs/delivery/MGR-06/code-review.md` | 0 | 命中 N2 |
-| 7 | `rg -n 'N3' docs/delivery/MGR-06/code-review.md` | 0 | 命中 N3 |
-| 8 | `rg -n 'N4' docs/delivery/MGR-06/code-review.md` | 0 | 命中 N4 |
-| 9 | `rg -n 'run-release-check' docs/delivery/MGR-06/code-review.md` | 0 | 命中合并前语义 |
-| 10 | `rg -n '经理标记 Ready' docs/delivery/MGR-06/code-review.md` | 0 | 命中唯一顺序 |
-| 11 | `rg -n '尚未全部' docs/delivery/MGR-06/code-review.md` | 0 | 命中 N3 口径 |
-| 12 | `rg -n 'PR 标题/正文维护归 Dev' docs/delivery/MGR-06/code-review.md` | 0 | 命中 N4 口径 |
-| 13 | 本报告链接检查（Python） | 0 | `broken links: []` |
-| 14 | `git diff --check` | 0 | 无输出 |
-| 15 | `git diff --stat` | 0 | 本报告 `code-review.md`（TL 修改）与工作区 `manifest.toml`（经理未提交改动） |
+| 2 | `rg -n '结论：PASS' docs/delivery/MGR-06/code-review.md` | 0 | 命中 `**结论：PASS**` |
+| 3 | `rg -n 'N1' docs/delivery/MGR-06/code-review.md` | 0 | 命中 N1 |
+| 4 | `rg -n 'N2' docs/delivery/MGR-06/code-review.md` | 0 | 命中 N2 |
+| 5 | `rg -n 'N3' docs/delivery/MGR-06/code-review.md` | 0 | 命中 N3 |
+| 6 | `rg -n 'N4' docs/delivery/MGR-06/code-review.md` | 0 | 命中 N4 |
+| 7 | 契约中的禁用字面检查（`python3`，脚本按契约原文执行，本报告不复述该字面） | 0 | `old conclusion literal present: False` |
+| 8 | `git diff --check` | 0 | 无输出 |
+| 9 | `git diff --stat` | 0 | 2 文件：本报告 `code-review.md` 与本工作区既有 `manifest.toml`（经理未提交改动，非本次 TL 修改） |
+
+说明：契约禁止写入的两类历史结论字面已从本报告清除；`docs/delivery/MGR-06/` 下其余文档仍含该历史字面，
+但不在本 revision 的 `allowed_paths` 内，本次未修改，仅在此如实记录。
