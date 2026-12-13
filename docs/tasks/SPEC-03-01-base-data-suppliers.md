@@ -1,6 +1,6 @@
 # 任务契约：SPEC-03-01 前端汇率测试确定性修复
 
-你是受开发经理管理的 QA Claude Code 员工。revision 11 已把慢速 `userEvent` 改为 `fireEvent`，但 CI 仍因 DatePicker 弹层与 antd 动效开销超时；本次继续只改测试交互与 QA 证据，不得修改生产代码、需求、设计或其他角色产物。
+你是受开发经理管理的 QA Claude Code 员工。revision 12 的测试交互优化已由经理独立验证通过；本次只补齐 QA 证据、复跑门禁并确认改动范围，不再继续优化测试。不得修改生产代码、需求、设计或其他角色产物。
 
 <!--
 task_id = "SPEC-03-01"
@@ -8,7 +8,7 @@ title = "前端汇率测试确定性修复"
 spec = "SPEC-03-base-data-and-suppliers"
 role = "qa"
 phase = "qa"
-revision = 12
+revision = 13
 created_at = "2026-12-13"
 updated_at = "2026-12-13"
 manager = "codex"
@@ -60,7 +60,7 @@ verification = [
   "! rg -n 'userEvent|user\\.type|user\\.click' frontend/src/app/pages/FxRatesPage.test.tsx",
   "rg -n 'fireEvent\\.change|fireEvent\\.click|fireEvent\\.mouseDown' frontend/src/app/pages/FxRatesPage.test.tsx",
   "! rg -n 'mouseDown\\(dateInput\\)|mouseDown\\(.*汇率日期' frontend/src/app/pages/FxRatesPage.test.tsx",
-  "python3 -c \"from pathlib import Path; t=Path('docs/delivery/SPEC-03-01/test-report.md').read_text(encoding='utf-8'); r=Path('docs/delivery/SPEC-03-01/release.md').read_text(encoding='utf-8'); assert '## 10. Revision 12' in t, 'test-report 缺少 revision 12 章节'; assert '### 5.5 Revision 12' in r, 'release 缺少 revision 12 章节'; assert '49042951498' in t and '49042951498' in r, '缺少第二次 CI 失败证据'; assert 'PASS' in t and 'dry-run' in r.lower(); print('revision 12 evidence OK')\"",
+  "python3 -c \"from pathlib import Path; t=Path('docs/delivery/SPEC-03-01/test-report.md').read_text(encoding='utf-8'); r=Path('docs/delivery/SPEC-03-01/release.md').read_text(encoding='utf-8'); assert '## 10. Revision 12' in t and '## 11. Revision 13' in t, 'test-report 缺少 revision 12/13 章节'; assert '### 5.5 Revision 12' in r and '### 5.6 Revision 13' in r, 'release 缺少 revision 12/13 章节'; assert '49042951498' in t and '49042951498' in r, '缺少第二次 CI 失败证据'; assert 'PASS' in t and 'dry-run' in r.lower(); print('revision 13 evidence OK')\"",
   "cd frontend && node node_modules/vitest/vitest.mjs run src/app/pages/FxRatesPage.test.tsx --reporter=dot",
 ]
 -->
@@ -148,6 +148,21 @@ node node_modules/vitest/vitest.mjs run src/app/pages/FxRatesPage.test.tsx --rep
 4. 5 次单文件复跑结果与每次耗时。
 5. 前端全量门禁结果。
 6. 更新的证据章节与验证命令结果。
+
+## Revision 13 追加要求
+
+revision 12 的 QA 会话已完成测试交互优化并跑完 5 次单文件复跑，但在写证据前预算耗尽。当前工作区中的 `FxRatesPage.test.tsx` 是**定稿测试代码**，不要再做大规模重构：
+
+1. 先审查当前 `git diff`，确认只包含 `FxRatesPage.test.tsx` 的测试交互优化和 bridge 维护的 `manifest.toml`。
+2. 复跑前端全量 `vitest run`、`lint`、`typecheck`、`build`，记录实际计数和耗时。
+3. 更新 `test-report.md`：
+   - 新增 `## 10. Revision 12`：第二次 CI run `49042951498`、`非法汇率` 18.71 秒、`登记请求` 20.09 秒超时；revision 12 的 ConfigProvider 动效禁用、DatePicker 弹层移除、精确 DOM 查询与选中态等待。
+   - 记录 QA 已完成的 5 次单文件复跑：文件 7.98s/7.07s/7.16s/7.07s/7.24s，两个表单用例 2.60～2.76s。
+   - 新增 `## 11. Revision 13`：说明本次仅补证据与复跑门禁，测试代码未再改动，结论仍为 `PASS`。
+4. 更新 `release.md`：
+   - 新增 `### 5.5 Revision 12` 与 `### 5.6 Revision 13`；
+   - 保留 `release` 审批失效、`dry-run` 与待用户重新 `批准上线` 的结论。
+5. 不删除 revision 9/10/11 的历史失败与修复记录。
 
 ## Revision 12 追加要求
 
