@@ -2,16 +2,16 @@ schema_version = 1
 task_id = "T04-02"
 title = "附件绑定与下载授权"
 spec = "SPEC-04-attachments-and-audit"
-status = "IN_QA"
+status = "RELEASE_APPROVED"
 branch = "task/T04-02"
 base_branch = "main"
 pr_number = 10
 pr_url = "https://github.com/yqcdwg-master/caigou/pull/10"
-head_sha = ""
+head_sha = "585b443b028e896b47e8099d51e6f032d285246b"
 merged_commit = ""
 release_mode = "dry-run"
 created_at = "2026-12-13"
-updated_at = "2026-12-13T21:35:00+08:00"
+updated_at = "2026-12-13T21:33:07+08:00"
 bridge_job_ids = []
 required_checks = ["backend", "frontend", "agent-bridge", "delivery-gate"]
 
@@ -27,4 +27,4 @@ approvals = "approvals.toml"
 [quality_gates]
 code_review = "passed"
 tests = "passed"
-delivery_gate = "pending"
+delivery_gate = "passed"
