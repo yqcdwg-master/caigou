@@ -48,3 +48,15 @@ artifacts = ["design.md"]
 artifact_sha256 = ["8d92bf8fc46f40bcfbcd640cf4bdb9b6163da25a74b1fe50ef7c826edb2076fa"]
 commit_sha = ""
 reason = "上游 requirements Revision 2 已失效本设计；release 行仍含不可执行的 H1 四 checks 口径，需 TL 修订后重新确认"
+
+[[event]]
+gate = "requirements"
+action = "approved"
+at = "2026-12-13T09:43:59+08:00"
+by = "user"
+recorded_by = "manager"
+statement = "确认需求"
+artifacts = ["requirements.md"]
+artifact_sha256 = ["2ed550824ecf2a4b06e724c77ac7089764384c65415af46ee577729f4e62f7ba"]
+commit_sha = ""
+reason = ""
