@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { ConfigProvider } from 'antd';
 import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fxRateFixture } from '../../test/fixtures/fxRates';
@@ -43,25 +44,45 @@ function renderPage() {
     defaultOptions: { queries: { retry: false } },
   });
   return render(
-    <QueryClientProvider client={queryClient}>
-      <FxRatesPage />
-    </QueryClientProvider>,
+    // 测试包装仅在本用例内禁用 antd 动效（motion token + button wave），
+    // 不修改 FxRatesPage 或全局主题，避免慢速 CI 为动画等待额外付费。
+    <ConfigProvider theme={{ token: { motion: false } }} wave={{ disabled: true }}>
+      <QueryClientProvider client={queryClient}>
+        <FxRatesPage />
+      </QueryClientProvider>
+    </ConfigProvider>,
   );
 }
 
 // 所有表单交互统一使用 fireEvent，避免指针/键盘模拟序列在 CI 的 jsdom 下过慢
 // 或触发 20s 超时；事件仍冒泡到 antd 内部逻辑，业务断言保持不变。
 async function selectOption(fieldName: string, optionTitle: string): Promise<void> {
-  const combobox = screen.getByRole('combobox', { name: fieldName });
+  // 用 aria-label 精确定位表单内下拉，避免 getByRole 可访问名称计算的高开销。
+  const combobox = document.querySelector<HTMLElement>(
+    `input[aria-label="${fieldName}"]`,
+  );
+  if (!combobox) {
+    throw new Error(`找不到币种下拉：${fieldName}`);
+  }
   // antd Select 在 selector 容器的 mousedown 上展开下拉，直接派发 mousedown 稳定触发。
   fireEvent.mouseDown(combobox);
-  await waitFor(() => {
-    expect(combobox).toHaveAttribute('aria-expanded', 'true');
+  // 仅在上一步打开的下拉内按 title 精确取选项，避免全文档 title 遍历。
+  const option = await waitFor(() => {
+    const nodes = document.querySelectorAll<HTMLElement>(
+      `.ant-select-item-option[title="${optionTitle}"]`,
+    );
+    if (nodes.length === 0) {
+      throw new Error(`下拉选项未渲染：${optionTitle}`);
+    }
+    return nodes[nodes.length - 1];
   });
-  const options = await screen.findAllByTitle(optionTitle);
-  fireEvent.click(options[options.length - 1] as HTMLElement);
+  fireEvent.click(option);
+  // 不再等待 aria-expanded 关闭动画，改为等待本次选择已反映到选中项文本，
+  // 既证明选择生效，又不为空等 antd 关闭动画付出固定成本。
+  const select = combobox.closest('.ant-select');
   await waitFor(() => {
-    expect(combobox).toHaveAttribute('aria-expanded', 'false');
+    const content = select?.querySelector('.ant-select-content');
+    expect(content?.textContent).toBe(optionTitle);
   });
 }
 
@@ -77,7 +98,8 @@ function fillRateDate(value: string): void {
   if (!dateInput) {
     throw new Error('找不到汇率日期输入框');
   }
-  fireEvent.mouseDown(dateInput);
+  // 不打开 DatePicker 日历弹层（避免渲染整月日历与动效），
+  // rc-picker 会在 change 时按 format 解析并提交值，再用 Enter/blur 收尾。
   fireEvent.change(dateInput, { target: { value } });
   fireEvent.keyDown(dateInput, { key: 'Enter', code: 'Enter', keyCode: 13 });
   fireEvent.blur(dateInput);
@@ -110,7 +132,8 @@ describe('FxRatesPage', () => {
     renderPage();
     await screen.findByText('7.1234000000');
 
-    fireEvent.click(screen.getByRole('button', { name: /登记汇率/ }));
+    // 用文本定位“登记汇率”按钮，避免可访问名称遍历开销。
+    fireEvent.click(screen.getByText('登记汇率'));
     const dialog = await screen.findByRole('dialog');
     await fillCurrencies();
     fireEvent.change(screen.getByLabelText('汇率'), { target: { value: '1e-3' } });
@@ -140,7 +163,7 @@ describe('FxRatesPage', () => {
     renderPage();
     await screen.findByText('7.1234000000');
 
-    fireEvent.click(screen.getByRole('button', { name: /登记汇率/ }));
+    fireEvent.click(screen.getByText('登记汇率'));
     const dialog = await screen.findByRole('dialog');
     await fillCurrencies();
     fireEvent.change(screen.getByLabelText('汇率'), { target: { value: '7.1234' } });

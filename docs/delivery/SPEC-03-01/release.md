@@ -3,9 +3,9 @@
 | 项目 | 内容 |
 | --- | --- |
 | 任务号 | `SPEC-03-01` |
-| Revision | 11 |
+| Revision | 13 |
 | Spec | `SPEC-03-base-data-and-suppliers` |
-| 阶段 | 发布准备（release，前端汇率用例确定性交互改造复测） |
+| 阶段 | 发布准备（release，前端汇率用例确定性交互改造与证据补齐复测） |
 | 角色 | QA（受开发经理管理） |
 | 日期 | 2026-12-13 |
 | 发布模式 | **dry-run**（本轮固定，不触发真实生产部署） |
@@ -166,3 +166,19 @@
 - **等价执行说明**：本机 `pnpm` corepack shim 指向缺失版本、`cd` 触发 GVM 钩子错误，故从仓库根目录以 `eslint --config`、`tsc -b frontend`、`vitest run --root frontend`、`vite build frontend` 执行 `package.json` 同一脚本；未修改脚本、依赖或 lockfile。
 - **发布模式**：本轮 `release_mode` 仍固定为 `dry-run`，未触发任何真实生产部署、生产库迁移或真实回滚；生产操作需用户另行明确授权。
 - **审批状态**：本次测试与证据更新使既有 `release` 审批失效，**待用户重新明确 `批准上线`** 后由经理重新执行 `run-release-check` 并重新通过 CI（`backend`、`frontend`、`agent-bridge`、`delivery-gate`）。QA 不决定上线。
+
+### 5.5 Revision 12 DatePicker 弹层与 antd 动效开销消除
+
+- **第二次 CI 事实**：revision 11 的 `fireEvent` 改造发布为 `5af4313` 后，`frontend` CI 在 run `49042951498` 仍失败；`FxRatesPage.test.tsx` 文件耗时 42.73 秒，`非法汇率（指数记法）被客户端拦截，不发送请求` 18.71 秒勉强通过、`登记请求的 rate 为字符串且不包含 attachmentId` 20.09 秒 `Test timed out in 20000ms` 超时。失败原因转为 DatePicker 弹层与 antd 动效在慢速 CI 上被放大。
+- **针对性优化（仅测试包装与交互）**：`renderPage` 用 `ConfigProvider theme={{ token: { motion: false } }} wave={{ disabled: true }}` 关闭测试内 antd 动效；`fillRateDate` 删除 `fireEvent.mouseDown(dateInput)`，不再打开日历弹层，改为 `change` + `keyDown(Enter)` + `blur` 写入并提交；下拉改用 `input[aria-label="…"]`、`.ant-select-item-option[title="…"]` 精确查询；选择后改为等待选中项 `.ant-select-content` 文本更新，不再为空等关闭动画付出固定成本。未改 `FxRatesPage.tsx` 或全局主题，无固定 `sleep`、未放大超时、未跳过用例，业务断言不变。
+- **单用例耗时对比**：两个表单用例由 revision 11 的 18.71s / 20.09s 降至约 2.6～2.8s；文件总耗时由 42.73s 降至约 7～8s。
+- **复测**：`FxRatesPage.test.tsx` 单文件连续 5 次全部通过（每次 4/4），文件耗时 7.98s / 7.07s / 7.16s / 7.07s / 7.24s，两个表单用例 2.60～2.76s，为 CI 20 秒超时留出充足余量。详见 `test-report.md` §10。
+- **发布模式与审批**：`release_mode` 仍固定为 `dry-run`，未触发任何真实生产部署、生产库迁移或真实回滚；本次更新使既有 `release` 审批失效，**待用户重新明确 `批准上线`** 后由经理重新执行 `run-release-check` 与 CI。QA 不决定上线。
+
+### 5.6 Revision 13 证据补齐与门禁复跑
+
+- 本轮仅补齐测试/发布证据并复跑门禁，`FxRatesPage.test.tsx` 测试代码未再改动（已是 revision 12 定稿）。
+- 审查 `git diff`：工作区改动仅 `frontend/src/app/pages/FxRatesPage.test.tsx`（测试交互优化）与 bridge 编排维护的 `manifest.toml`（非 QA 写入），无生产代码、需求、设计或依赖改动。
+- 本次门禁复跑（本机实测）：单文件 4/4 通过、7.61s；全量 `vitest run` 26 个测试文件/156 个测试通过、20.64s；`lint`、`typecheck`、`build` 均退出码 0，构建产物 `dist/assets/index-V1h0tA31.js` 1481.56 kB（gzip 472.94 kB），仅 chunk >500 kB 提示。
+- 历史事实保留：revision 9/10/11/12 的失败与修复记录、revision 12 的 CI run `49042951498` 均未删除。
+- **测试结论仍为通过（PASS）**；`release_mode` 仍为 `dry-run`，未触发任何真实生产操作。`release` 审批已失效，**待用户重新明确 `批准上线`** 后由经理重新执行 `run-release-check` 与 CI（`backend`、`frontend`、`agent-bridge`、`delivery-gate`）。QA 不决定上线。

@@ -3,9 +3,9 @@
 | 项目 | 内容 |
 | --- | --- |
 | 任务号 | `SPEC-03-01` |
-| Revision | 11 |
+| Revision | 13 |
 | Spec | `SPEC-03-base-data-and-suppliers` |
-| 阶段 | QA 测试与发布准备（前端汇率用例确定性交互改造与复测） |
+| 阶段 | QA 测试与发布准备（前端汇率用例确定性交互改造与证据补齐复测） |
 | 角色 | QA（受开发经理管理） |
 | 日期 | 2026-12-13 |
 | 依据需求 | `docs/delivery/SPEC-03-01/requirements.md`（SHA-256 `3bac93e3…f9120f`，以任务契约为准） |
@@ -318,3 +318,57 @@
 - 历史事实保留：修订 9 的 `aria-expanded` 根因、修订 10 的提交状态校正记录均未删除。
 - **测试结论仍为通过（PASS）**；`release_mode` 仍为 `dry-run`。
 - `release` 审批此前已失效，**待用户重新明确 `批准上线`** 后由经理重新执行发布检查；QA 不决定上线。
+
+## 10. Revision 12：DatePicker 弹层与 antd 动效开销消除
+
+### 10.1 第二次 CI 失败事实（保留）
+
+- 触发提交：revision 11 的 `fireEvent` 改造发布为 `5af4313`（`test(base): make FX rate form interactions deterministic`）。
+- CI run 编号：`49042951498`（`frontend` job 仍失败）。
+- 失败文件：`frontend/src/app/pages/FxRatesPage.test.tsx`，本次文件总耗时 42.73 秒。
+- 用例耗时：
+  - 前两条只读用例（`列表以字符串原样展示…`、`缺少 fx_rate:register…`）各约 2 秒，通过。
+  - `非法汇率（指数记法）被客户端拦截，不发送请求`：18.71 秒，勉强通过。
+  - `登记请求的 rate 为字符串且不包含 attachmentId`：20.09 秒，`Test timed out in 20000ms` 超时失败。
+- 结论：revision 11 的 `fireEvent` 只解决了输入事件成本；两个表单用例仍接近或超过 20 秒，失败不再是下拉未展开，而是 DatePicker 弹层与 antd 动效在慢速 CI 上被放大。继续放大超时不是首选。
+
+### 10.2 Revision 12 针对性优化（仅测试包装与交互）
+
+仅修改 `frontend/src/app/pages/FxRatesPage.test.tsx`，未修改 `FxRatesPage.tsx`、全局主题或任何生产代码：
+
+- **禁用测试内 antd 动效**：`renderPage` 用 `ConfigProvider theme={{ token: { motion: false } }} wave={{ disabled: true }}` 包裹 `FxRatesPage`，关闭 motion token 与按钮 wave，只作用于本测试，不改全局主题。
+- **移除 DatePicker 日历弹层**：`fillRateDate` 删除 `fireEvent.mouseDown(dateInput)`，不再渲染整月日历；日期仅通过 `fireEvent.change` 写入，再用 `fireEvent.keyDown(Enter)` 与 `fireEvent.blur` 提交，登记请求 `rateDate` 仍为 `2026-12-10`。
+- **精确 DOM 查询**：下拉改用 `document.querySelector('input[aria-label="…"]')` 精确定位，选项用 `.ant-select-item-option[title="…"]` 限定范围，避免 `getByRole` 可访问名称计算与全文档 `title` 遍历的高开销。
+- **选中态等待替代关闭动画等待**：选择币种后不再固定等待 `aria-expanded` 变为 `false`，改为等待选中项 `.ant-select-content` 文本已更新为所选标题，既证明选择生效，又不为空等 antd 关闭动画付出固定成本。
+- 仍统一使用 `fireEvent`，不保留 `userEvent` 导入及 `user.type`/`user.click`；未使用固定 `sleep`，未放大 `20_000ms` 超时，未跳过用例。
+- 业务断言完全保留：指数记法被客户端拦截且不发送登记请求；登记请求 `rate` 为字符串、`rateDate` 正确、不含 `attachmentId`。
+
+### 10.3 单用例耗时对比（优化前 → 优化后）
+
+| 用例 | revision 10（CI run 49041891411） | revision 11（CI run 49042951498） | revision 12（本机验收） |
+| --- | --- | --- | --- |
+| `非法汇率（指数记法）被客户端拦截，不发送请求` | 超时（20s） | 18.71s | 约 2.6～2.8s |
+| `登记请求的 rate 为字符串且不包含 attachmentId` | 超时（20s） | 20.09s 超时 | 约 2.6～2.8s |
+
+### 10.4 QA 已完成的 5 次单文件复跑（revision 12）
+
+`node frontend/node_modules/vitest/vitest.mjs run --root frontend src/app/pages/FxRatesPage.test.tsx --reporter=dot`：
+
+| 次数 | 结果 | 文件总耗时 | 两个表单用例耗时 |
+| --- | --- | --- | --- |
+| 第 1 次 | 4/4 通过 | 7.98s | 2.60～2.76s |
+| 第 2 次 | 4/4 通过 | 7.07s | 2.60～2.76s |
+| 第 3 次 | 4/4 通过 | 7.16s | 2.60～2.76s |
+| 第 4 次 | 4/4 通过 | 7.07s | 2.60～2.76s |
+| 第 5 次 | 4/4 通过 | 7.24s | 2.60～2.76s |
+
+**单文件连续 5 次全部通过（每次 4/4）**，文件总耗时由约 17～18 秒降至约 7～8 秒，两个表单用例稳定在约 2.6～2.8 秒，配合完整套件仍为 CI 留出 20 秒余量。**测试结论仍为通过（PASS）**，`release_mode` 仍为 `dry-run`。
+
+## 11. Revision 13：证据补齐与门禁复跑
+
+- 本轮为 revision 12 的收尾：仅补齐测试/发布证据并复跑门禁，`FxRatesPage.test.tsx` 测试代码未再改动（工作区该文件已是 revision 12 定稿）。
+- 审查 `git diff`：工作区改动仅 `frontend/src/app/pages/FxRatesPage.test.tsx`（测试交互优化）与 bridge 编排维护的 `docs/delivery/SPEC-03-01/manifest.toml`（非 QA 写入），无生产代码、需求、设计或依赖改动。
+- 静态核验：`rg 'userEvent|user\.type|user\.click'` 在测试文件为 0 命中；`fireEvent.change/click/mouseDown` 命中 11 处；`mouseDown(dateInput)` / `mouseDown(...汇率日期...)` 为 0 命中（日历弹层已移除）。
+- 本次门禁复跑（本机实测，等价命令见 §1.3）：单文件 4/4 通过、7.61s；全量 `vitest run` 26 个测试文件/156 个测试全部通过、20.64s；`lint`（`eslint .`）、`typecheck`（`tsc -b`）、`build`（`tsc -b && vite build`）均退出码 0，构建产物 `dist/assets/index-V1h0tA31.js` 1481.56 kB（gzip 472.94 kB），仅保留 Vite 单 chunk >500 kB 提示。
+- 历史事实保留：revision 9 的 `aria-expanded` 根因、revision 10 的提交状态校正、revision 11 的 `fireEvent` 改造、revision 12 的第二次 CI（`49042951498`）与动效优化记录均未删除。
+- **测试结论仍为通过（PASS）**；`release_mode` 仍为 `dry-run`。`release` 审批此前已失效，**待用户重新明确 `批准上线`** 后由经理重新执行 `run-release-check` 与 CI；QA 不决定上线。
