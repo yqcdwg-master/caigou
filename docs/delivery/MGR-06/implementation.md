@@ -3,12 +3,12 @@
 | 项目 | 内容 |
 | --- | --- |
 | 任务号 | MGR-06 |
-| Revision | 4 |
+| Revision | 5 |
 | Spec | MGR |
 | 阶段 | implementation |
 | 角色 | Dev（受开发经理管理） |
 | 日期 | 2026-12-13 |
-| 依据 | [`requirements.md`](requirements.md)（Revision 2）、[`design.md`](design.md)（Revision 2）、[`code-review.md`](code-review.md)（F1～F8） |
+| 依据 | [`requirements.md`](requirements.md)（Revision 2）、[`design.md`](design.md)（Revision 3）、[`code-review.md`](code-review.md)（Revision 2，N1～N5） |
 | 目标产物 | [`MANAGER_PLAYBOOK.md`](../../development/MANAGER_PLAYBOOK.md) v1.2 |
 
 ## 0. 修订记录
@@ -17,6 +17,7 @@
 | --- | --- | --- |
 | 3 | 2026-12-13 | 首次把经理手册从 v1.1 升至 v1.2，落地 AC-01～AC-06（§1～§6 为该次记录，作为历史保留）。 |
 | 4 | 2026-12-13 | 按 TL 审查 F1～F8 返工：§4.1 改为两阶段 checks；§5.4/§5.5/§5.6 统一为“请求审批三代码 checks + `delivery-gate` 预期未就绪失败、`H2` 后四 checks 全绿”；Draft PR Ready 唯一时点与责任人；§5.4 改为更新既有 Draft PR；§10 按阶段区分；附录 C 修正来源；§3.2、§3.3、§4.2、§5.1、§5.7、§13、§14 同步（详见 §7）。 |
+| 5 | 2026-12-13 | 按设计 Revision 3 关闭复审 N1～N4：审批前删除 `run-release-check` 前置，改用只读 `delivery-gate` 诊断；明确 `quality_gates.delivery_gate` 为经理按静态证据链写入的输入声明；快速路径补“经理标记 Ready”；“预期未就绪失败”覆盖 `quality_gates` 尚未全部 `passed`；§3.3 区分 Dev 维护 PR 标题/正文与经理独占 Draft→Ready（详见 §8）。 |
 
 > §1～§6 是 Revision 3 首次实现的记录，保留为历史事实；Revision 4 的返工与验证见 §7。
 
@@ -160,4 +161,89 @@
 - **真实 CI/分支保护/PR 未验证**：员工只报告本地验证；真实 GitHub checks、分支保护与 PR 仍由经理在授权后执行。
 - **`delivery.json` 不可读**：附录 C 未现场复核逐 job 精确时长，沿用 v1.1 附录记录与测试报告 revision 13。
 - **PR 同时包含 v1.1 与 v1.2**：release 审批覆盖完整 diff；若用户要求拆分交付，需先合并 v1.1 并重新确认需求与审批。
+- **flaky 风险仍在**：SPEC-03 的 2 次前端 CI 失败与 6 个 QA job 说明规则只能降低复发概率，不能消除。
+
+## 8. Revision 5 返工记录（设计 Revision 3 / 复审 N1～N5）
+
+### 8.1 触发与范围
+
+- TL 复审 [`code-review.md`](code-review.md) Revision 2 对 Revision 4 给出 `CHANGES_REQUESTED`：
+  N1（阻断）为审批前 `run-release-check` 的循环依赖，N2～N4 为快速路径、预期失败枚举和角色表述问题，
+  N5 为经理侧可审计性缺口。
+- 设计 [`design.md`](design.md) Revision 3 已由用户确认，给出 T0～T3 四时点与单向时序。
+- 本次返工只修改 `docs/development/MANAGER_PLAYBOOK.md` 与本实现报告（均在 `allowed_paths` 内）；
+  未修改需求、设计、审查、测试、发布、`manifest.toml`、`approvals.toml`、任务契约、workflow、bridge
+  或产品代码，也未执行 Git 写操作、PR 操作或部署。
+- 手册版本仍为 v1.2（尚未合并、无外部读者），在 v1.2 内修正，不升 v1.3。
+
+### 8.2 N1～N4 映射
+
+| 编号 | 复审问题 | 处置位置 | 具体改动 |
+| --- | --- | --- | --- |
+| N1 | §4.1 第一阶段要求审批前运行 `run-release-check`，形成“审批要求运行、运行要求已审批”的循环 | §4.1 表格、预期失败定义后的阶段语义段、§4.2 第 4 项、§5.6 第 6 步、§7.2 | 第一阶段改为“三个代码 checks `SUCCESS` + `delivery-gate` 预期未就绪失败”；审批前禁止运行 `run-release-check`，只允许只读 `delivery-gate` 诊断（附可执行命令）且不得声称其已通过；明确唯一顺序 `H2 → 四个必需 checks 全绿 → 经理标记 Ready → run-release-check → merge-delivery` |
+| N1 同源 | `quality_gates` 由谁、依据什么置位 | §4.1 新增证据链段、§5.6 第 8 步 | 明确 `quality_gates.delivery_gate = passed` 是经理依据静态事实写入的**输入声明**，不是 `run-release-check` 的输出；由 `H2` 的 `delivery-gate` CI 与 Ready 后的 `run-release-check` 两次独立验证；禁止虚构 |
+| N2 | §7.3 快速路径漏掉“经理标记 Ready”，`run-release-check` 在 Draft PR 上不可执行 | §7.3、§5.6 第 9 步、§5.7 合并前检查标题、§10 | 快速路径改为“`publish-stage` 生成 `H2` → 四个必需 checks 全绿 → 经理标记 Ready → `run-release-check` → `merge-delivery`”；§5.7 显式写出同一固定顺序 |
+| N3 | “预期未就绪失败”只写 `pending`，未覆盖返工时常见的 `code_review=failed` | §4.1 预期失败定义、§10 | 改为“`quality_gates` 尚未全部 `passed`”，覆盖 `pending` 与“当前精确 head 已有对应角色通过结论的 `failed`”；同时列出哈希不匹配、脚本异常、契约解析失败、分支/PR 形状错误、基础设施失败等真实失败，禁止扩大解释 |
+| N4 | §3.3 “PR 状态维护归 Dev”与经理独占 Draft→Ready 存在歧义 | §3.3、§14 | 改为“实现提交、PR 标题/正文维护归 Dev；Draft→Ready 状态转换只由经理在 `H2` 四 checks 全绿后执行”；§14 增加 N1～N4 关闭勾选项 |
+
+N5 属经理侧审计记录（返工契约未入库），不在 Dev 的 `allowed_paths` 内，本次未修改；由经理按制度补充。
+
+### 8.3 实际执行的验证
+
+在 `/Users/apple/.codex/worktrees/MGR-06/caigou` 实际执行任务契约 `verification` 中的全部命令：
+
+| # | 命令 | 退出码 | 结果 |
+| --- | --- | --- | --- |
+| 1 | `test -s docs/development/MANAGER_PLAYBOOK.md` | 0 | 文件存在且非空 |
+| 2 | `test -s docs/delivery/MGR-06/implementation.md` | 0 | 文件存在且非空 |
+| 3 | `rg -n '^## 3\.' docs/development/MANAGER_PLAYBOOK.md` | 0 | 命中 `## 3. 任务编号、契约与分支` |
+| 4 | `rg -n '^## 4\.' ...` | 0 | 命中 `## 4. 三个用户审批点` |
+| 5 | `rg -n '^## 5\.' ...` | 0 | 命中 `## 5. 端到端流程` |
+| 6 | `rg -n '^## 7\.' ...` | 0 | 命中 `## 7. 分支保护与合并` |
+| 7 | `rg -n '^## 10\.' ...` | 0 | 命中 `## 10. 独立验收与 diff 审查` |
+| 8 | `rg -n '^## 14\.' ...` | 0 | 命中 `## 14. 落地检查清单` |
+| 9 | `rg -n 'run-release-check' ...` | 0 | 命中 §4.1、§4.2、§5.6、§5.7、§7.2、§7.3、§10、§14 |
+| 10 | `rg -n '四个必需 checks' ...` | 0 | 命中 §3.3、§4.1 两阶段表与时序、§4.2、§5.6、§5.7、§7.2、§10、§14 |
+| 11 | `rg -n '经理标记 Ready' ...` | 0 | 命中 §4.1、§4.2、§5.6、§5.7、§7.3、§10、§14 |
+| 12 | `rg -n '尚未全部' ...` | 0 | 命中 §4.1 预期失败定义、§10、§14 |
+| 13 | `rg -n 'code_review' ...` | 0 | 命中 §4.1 `code_review` 对应 TL `PASS` |
+| 14 | `rg -n 'PR 标题/正文维护归 Dev' ...` | 0 | 命中 §3.3 |
+| 15 | `rg -n 'Draft→Ready' ...` | 0 | 命中 §3.3、§14 |
+| 16 | 链接存在性 Python 检查 | 0 | 输出 `broken links: []` |
+| 17 | 否定部署表述 Python 检查 | 0 | 输出 `affirmative deployment claims: []` |
+| 18 | `git diff --check` | 0 | 无输出 |
+| 19 | `git diff --stat` | 0 | 输出 `MANAGER_PLAYBOOK.md`（103 行变更）与本报告（90 行变更），另有 `manifest.toml`（4 行，`updated_at` 与追加 bridge job ID，由经理写入，非 Dev 修改） |
+
+人工时序与一致性核对：
+
+- §4.1 第一阶段表格不再出现 `run-release-check`，只保留“三个代码 checks `SUCCESS` + `delivery-gate`
+  预期未就绪失败”与只读 `delivery-gate` 诊断；审批前禁令写在同节阶段语义段（“审批前**禁止运行**
+  `run-release-check`”），审批前无任何要求它通过的表述。
+- §7.3 快速路径完整包含“四个必需 checks 全绿 → 经理标记 Ready → `run-release-check` → `merge-delivery`”，
+  与 §4.1、§5.6 第 9 步、§5.7 完全一致。
+- 预期失败枚举覆盖 `quality_gates` 尚未全部 `passed`，但保留哈希不匹配、脚本异常、契约解析失败、
+  分支/PR 形状错误和基础设施失败等真实失败，未把任意 `delivery-gate` 错误当作预期。
+- §3.3 不再把 Draft→Ready 归给 Dev；Dev 仅维护实现提交与 PR 标题/正文。
+- 全文依赖方向单一：`H1` 三代码 checks + 预期失败 → 用户批准 → `H2` → 四 checks 全绿 → Ready →
+  `run-release-check` → `merge-delivery`；不存在 A 要求 B、B 又要求 A 的审批循环。
+
+### 8.4 与设计的偏差
+
+无实质偏差。设计 §5 要求的 §3.3、§4.1、§4.2、§5.6、§5.7、§7.2、§7.3、§10、§14 均已按条目修改；
+§4.1 中的只读 `delivery-gate` 诊断命令取自设计 §4.3 的 T0，属于同一口径的可执行化，不放宽任何门禁。
+手册版本保持 v1.2，未升 v1.3。
+
+`git diff --stat` 中出现的 `docs/delivery/MGR-06/manifest.toml` 是经理在分派本次 Dev 会话时写入的
+`updated_at` 与 bridge job ID，属于经理编排元数据，不在 Dev 的 `allowed_paths` 内；Dev 未读取后修改该文件，
+其内容与本次 Revision 5 修订无关。
+
+### 8.5 残余风险与未解决问题
+
+- **本地诊断依赖人工归类**：审批前 `delivery-gate` 诊断的每个 FAIL 是否属于预期集合仍需经理人工判断；
+  §4.1 已给出白名单与真实失败清单，且 `H2` 的 `delivery-gate` CI 会再次独立校验。
+- **`delivery-gate` 实现依赖**：两阶段口径以当前 `tools/agent_bridge/delivery_gate.py` 为准；若未来改为
+  gate-aware 模式，§4.1、§5.6、§7.2/§7.3 必须同步更新。
+- **真实 CI/分支保护/PR 未验证**：员工未运行 `run-release-check`、未执行任何 GitHub 或部署操作；真实
+  checks、分支保护与 PR 仍由经理在授权后执行。
+- **PR 同时包含 v1.1 与 v1.2**：`release` 审批覆盖完整 diff；若用户要求拆分交付，需先合并 v1.1 并重新确认。
 - **flaky 风险仍在**：SPEC-03 的 2 次前端 CI 失败与 6 个 QA job 说明规则只能降低复发概率，不能消除。

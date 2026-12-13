@@ -112,8 +112,8 @@ Codex 是开发经理。PM、TL、Dev、QA 是四个独立的 Claude Code 员工
 
 - 每任务一个分支：`task/<TASK-ID>`，从 `main` 创建。分支与 Draft PR 骨架在阶段 0 创建，见 §5.1；
   PM/TL 产物提交到该分支，`requirements`/`design` 审批绑定当时的精确 head。
-- 每任务一个 Draft PR，目标分支为 `main`。阶段 0 由经理创建骨架并保持 Draft；实现提交和 PR 状态维护仍归 Dev，
-  经理不得代替 Dev 实现。Draft PR 只在 `H2` 上四个必需 checks 全绿后由经理标记 Ready，该动作只改 PR 状态、
+- 每任务一个 Draft PR，目标分支为 `main`。阶段 0 由经理创建骨架并保持 Draft；实现提交、PR 标题/正文维护归 Dev，
+  经理不得代替 Dev 实现。Draft→Ready 状态转换只由经理在 `H2` 上四个必需 checks 全绿后执行，该动作只改 PR 状态、
   不产生 commit、不扩大审批范围；其他时点任何角色不得标记 Ready。
 - 每任务一个交付目录：`docs/delivery/<TASK-ID>/`，至少包含：
 
@@ -162,19 +162,53 @@ head commit；审批申请必须附该 head 的短 SHA。checks 按两个明确�
 
 | 阶段 | 时点 | 精确 head 上必须满足 |
 | --- | --- | --- |
-| 第一阶段：请求审批 | 请求 `requirements`/`design`/`release` 任一 gate 的用户确认前 | `backend`、`frontend`、`agent-bridge` 三个代码 checks 为 `SUCCESS`；`delivery-gate` 只允许处于**预期的未就绪失败**；无 pending、无其他失败、无失败待重跑、无已知 flaky；产物哈希已固定；经理已独立验证（`release` gate 另运行 `run-release-check`）。 |
+| 第一阶段：请求审批 | 请求 `requirements`/`design`/`release` 任一 gate 的用户确认前 | `backend`、`frontend`、`agent-bridge` 三个代码 checks 为 `SUCCESS`；`delivery-gate` 只允许处于**预期的未就绪失败**；无 pending、无其他失败、无失败待重跑、无已知 flaky；产物哈希已固定；经理已独立验证。如需本地预检，只运行只读的 `delivery-gate` 诊断并核对失败类别。 |
 | 第二阶段：合并前 | 用户批准 `release` 并形成 `H2` 后 | `H2` 上四个必需 checks（`backend`、`frontend`、`agent-bridge`、`delivery-gate`）全部为 `SUCCESS`；任一未通过即禁止合并。 |
 
-“预期未就绪失败”的唯一判定口径：`delivery-gate` 仅因 manifest 状态尚未到 `RELEASE_APPROVED`/`MERGED`、
-`quality_gates` 尚为 `pending`、必需材料缺失或前序 gate 尚未批准而失败。除这四类原因外的任何错误
-（脚本异常、哈希不匹配、契约解析失败、分支/PR 形状错误、基础设施失败等）都不是预期未就绪失败，必须视为
-真实失败处理。不得把“预期未就绪失败”扩大为任意 `delivery-gate` 错误。
+“预期未就绪失败”的唯一判定口径：`delivery-gate` 仅因尚未到 release-ready 而失败，且每个失败项都属于
+下列集合：
+
+1. `manifest:status` 尚未到 `RELEASE_APPROVED`/`MERGED`。
+2. `quality_gates` **尚未全部 `passed`**：既包括仍为 `pending`，也包括因上一轮审查或测试结论而为 `failed`、
+   但当前精确 head 上已有对应角色通过结论（`code_review` 对应 TL `PASS`，`tests` 对应 QA 结果）。
+   若当前 head 没有对应通过结论，该 `failed` 按真实失败处理，不得归入预期。
+3. 必需材料尚未产出（缺失或为空）。
+4. 前序 gate 尚未批准，或 `release` 事件尚未记录（`gate:release` / `release:commit` 缺失）。
+
+下列任何错误都不是预期未就绪失败，必须视为真实失败并阻断审批或合并：契约缺失、多于一个、TOML 解析失败或
+`task_id` 不匹配；`manifest.toml`/`approvals.toml` 缺失、为空或解析失败；`branch`/`base_branch` 与
+`task/<TASK-ID>`/`main` 不一致，`release_mode` 不是 `dry-run`，`required_checks` 不是四个必需 checks；
+审批绑定产物哈希不匹配或产物缺失；`release` 事件的 `commit_sha` 与 manifest `head_sha` 不一致或
+`H1 -> H2` 绑定不成立；脚本异常、超时、权限错误、网络或基础设施失败；以及 `run-release-check` 中的
+PR 形状、`pr_head`、`pr_not_draft`、`required_checks` 或契约 `verification` 失败。
+不得把“预期未就绪失败”扩大为任意 `delivery-gate` 错误。
 
 `delivery-gate` 的阶段语义：它要求 manifest 处于 `RELEASE_APPROVED`/`MERGED` 且全部材料与三个 gate 已批准，
 因此在请求 `requirements`/`design`/`release` 审批前必然未就绪，此时只要求该失败是“预期的未就绪失败”，
 不得把其他错误当作预期。`release` 审批绑定的是 `H1` 上“三个代码 checks 全绿 + `delivery-gate` 预期未就绪失败”；
-用户批准形成 `H2` 后，才要求 `H2` 上四 checks 全绿方可合并。若未来要求请求审批前四 checks 全部 `SUCCESS`，
-必须先改造 `delivery-gate` 的 gate-aware 模式，不能在本手册内放宽或字面执行。
+用户批准形成 `H2` 后，才要求 `H2` 上四 checks 全绿方可合并。
+
+`run-release-check` 只用于合并前：它要求 manifest 已 `RELEASE_APPROVED`、`release` 事件已批准且哈希匹配、
+`quality_gates` 全 `passed`、PR 非 Draft、四个必需 checks 全绿，并逐条执行契约 `verification`。
+因此审批前**禁止运行 `run-release-check`**，也不得声称它已通过。唯一顺序是
+`H2 → 四个必需 checks 全绿 → 经理标记 Ready → run-release-check → merge-delivery`。
+如需在审批前做本地预检，只能运行只读的 `delivery-gate` 诊断（与 CI 同一 `validate_delivery`）：
+
+```bash
+backend/.venv/bin/python tools/agent_bridge/bridge.py delivery-gate <TASK-ID> --head-sha <H1> --json
+```
+
+该命令在审批前预期以非零退出；判定标准不是“退出码为 0”，而是“每个失败项都可归入上面的预期集合”。
+若未来要求请求审批前四 checks 全部 `SUCCESS`，必须先改造 `delivery-gate` 的 gate-aware 模式，
+不能在本手册内放宽或字面执行。
+
+`quality_gates.delivery_gate = passed` 是经理在 `H1` 上依据静态证据链写入的门禁**输入声明**，不是
+`run-release-check` 的输出。证据链为：manifest 状态为 `RELEASE_APPROVED` 且 `head_sha = H1`；七份必需材料
+齐全且非空；`requirements`/`design` 已批准且哈希匹配；`release` 已批准，`test-report.md`/`release.md`
+哈希匹配且 `commit_sha = H1`；`required_checks` 为四项，`release_mode = dry-run`。推送前核对工作区只有两个
+元数据文件，推送后核对 `H2^ = H1` 且 `H1..H2` 只改 `approvals.toml`/`manifest.toml`。该声明是否真实，
+由两次独立执行验证：`H2` 上的 `delivery-gate` CI 与 Ready 后的 `run-release-check`。不得用它反推
+`run-release-check` 已通过，也不能为了让 `H2` 变绿而虚构 `quality_gates`。
 
 - CI 正在运行、失败、等待重跑或存在未解决审查意见时，禁止请求审批，也禁止要求用户“先批准、后修复”。
 - 审批绑定产物哈希；`release` 另绑定代码提交 `H1`。审批后只能追加 `approvals.toml`/`manifest.toml` 元数据提交 `H2`；
@@ -191,13 +225,16 @@ head commit；审批申请必须附该 head 的短 SHA。checks 按两个明确�
    `main` 尚无 v1.1 基线”。
 4. 实际执行的测试/迁移/CI 结果：三个 gate 均列出三个代码 checks（`backend`、`frontend`、`agent-bridge`）为
    `SUCCESS` 与 `delivery-gate` 的预期未就绪状态；`release` gate 另注明“`H2` 上四个必需 checks 全绿才可合并”
-   的判定条件，不得预先声称 `delivery-gate` 已 `SUCCESS`。
+   的判定条件；不得预先声称 `delivery-gate` 已 `SUCCESS`，也不得声称 `run-release-check` 已在审批前通过
+   （审批前禁止运行该命令）。
 5. 剩余风险、明确的非目标和回滚方式。
 6. 一句明确的请求，例如：“如同意请回复 `批准上线`。”
 
 审批包应由经理在适用 checks 转绿后 5 分钟内发出；超过 5 分钟需说明原因。员工必须在预计用时 80% 前停止
 扩展实现或测试，最后 20% 用于写报告、核对 diff 和整理证据；80% 节点适用于 PM/TL/Dev/QA 全部角色，
-统一口径见 §5.0。用户批准后直接进入 `H2 → checks → merge`，不得在同一阶段再新增说明性改动。
+统一口径见 §5.0。用户批准后直接进入
+`H2 → 四个必需 checks 全绿 → 经理标记 Ready → run-release-check → merge-delivery`，
+不得在同一阶段再新增说明性改动。
 
 ## 5. 端到端流程
 
@@ -351,7 +388,9 @@ head commit；审批申请必须附该 head 的短 SHA。checks 按两个明确�
    复杂 UI 文件连续运行 5 次通过，且单用例默认不超过 5 秒、单测试文件不超过 10 秒。
 6. 经理独立运行关键测试，核对测试报告、PR head、CI run 和实际 commit 一致；
    请求发布审批前，`H1` 上三个代码 checks（`backend`、`frontend`、`agent-bridge`）必须为 `SUCCESS`，
-   `delivery-gate` 只允许是预期未就绪失败，并确认 `quality_gates` 与必需材料已如实就绪；
+   `delivery-gate` 只允许是预期未就绪失败（每项均属 §4.1 的预期集合），并确认必需材料已如实落盘；
+   如需本地预检，只运行只读 `delivery-gate` 诊断，**禁止运行 `run-release-check`**，也不得声称它已通过；
+   `quality_gates` 的 `passed` 声明按 §4.1 证据链在用户批准后才写入，审批前不得提前置为 `passed`；
    禁止在代码 checks 失败或 pending 时请求审批。
 7. 经理按 §4.2 发出 `批准上线` 申请包，并在申请包中写明实际交付范围与审批覆盖
    （`main` 尚无 v1.1 基线，本 PR 同时交付 v1.1 与 v1.2，`release` 审批覆盖完整 diff）。
@@ -360,30 +399,34 @@ head commit；审批申请必须附该 head 的短 SHA。checks 按两个明确�
    - 记录当前代码提交 `H1`（当时 PR head）作为审批 commit。
    - 追加 `release` approved 事件，`commit_sha = H1`。
    - 把 manifest 状态改为 `RELEASE_APPROVED`，`head_sha = H1`。
-   - 用 `publish-stage` 提交 `approvals.toml`/`manifest.toml`，形成 `H2`；这是
-     审批后唯一允许的提交，不得夹带代码、测试或报告。
+   - 按 §4.1 静态证据链在同一份 `manifest.toml` 中把 `quality_gates` 的三项均置为 `passed`；
+     这是门禁输入声明，不是 `run-release-check` 的输出。
+   - 推送前核对工作区改动只有 `approvals.toml` 与 `manifest.toml`；用 `publish-stage` 提交这两个文件，
+     形成 `H2`。这是审批后唯一允许的提交，不得夹带代码、测试、报告或发布清单。
+   - 推送后核对 `H2^ = H1`，且 `H1..H2` 只改这两个元数据文件（`release_binding_valid` 成立）。
 9. `H2` 推送后立即等待四个必需 checks 全部 `SUCCESS`。除基础设施故障外，禁止用 rerun 掩盖失败；
-   四 checks 全绿后由经理把 Draft PR 标记 Ready（只改 PR 状态，不产生 commit），再进入合并；
-   checks 失败说明 `H1` 上的“全绿”判断不可靠，必须修复并重新审批。
+   四 checks 全绿后由经理把 Draft PR 标记 Ready（只改 PR 状态，不产生 commit，不改变 `H2` head），
+   随后运行 `run-release-check TASK-ID`，通过后再用 `merge-delivery` 合并；Ready 后禁止新增 commit；
+   任一 check 失败说明 `H1` 上的判断不可靠，必须修复并重新审批。
 10. 任何代码、测试报告或发布清单变化，或 `H2` 不是紧邻 `H1` 的元数据提交，都会使
    `release` 审批失效；必须重新测试和重新批准。
 
 ### 5.7 阶段 6：合并、dry-run 与收尾
 
-合并前检查：
+合并前检查（固定顺序：`H2` 四 checks 全绿 → 经理标记 Ready → `run-release-check` → `merge-delivery`）：
 
 - `release` gate 当前状态为 `approved`。
 - `approvals.toml` 中的 `commit_sha` 等于 manifest `head_sha`（代码提交 `H1`），
   且 `release_binding_valid` 接受 `H1` 到 PR `head_sha`：允许 PR head 为 `H1`
   或紧邻 `H1`、仅修改 `approvals.toml`/`manifest.toml` 的元数据提交 `H2`。
-- PR 已由经理在 `H2` 上四个必需 checks 全绿后标记 Ready；Draft PR 不得合并
-  （`merge-delivery` 会拒绝 Draft PR）。
 - `backend`、`frontend`、`agent-bridge`、`delivery-gate` 检查在 `H2` 上全部通过。
+- PR 已由经理在 `H2` 四 checks 全绿后标记 Ready；Draft PR 不得合并
+  （`merge-delivery` 会拒绝 Draft PR）。
 - 没有未解决的 `CHANGES_REQUESTED`、失败测试或阻塞项。
 - PR 只包含允许路径，不含密钥、生产配置或无关改动。
 - PR 正文与实际验证结果一致。
-- 经理已运行 `run-release-check TASK-ID`，本地交付门禁、PR head、四个必需 checks
-  和契约 `verification` 全部通过，且交付文件未被该检查修改。
+- 经理已在标记 Ready 后运行 `run-release-check TASK-ID`，本地交付门禁、PR head、四个必需 checks
+  和契约 `verification` 全部通过，且交付文件未被该检查修改；审批前不得运行该命令。
 
 执行：
 
@@ -528,8 +571,8 @@ job 写证据前预算耗尽按 §5.0 同 revision 续作；CI 因同一测试�
 - `agent-bridge` 工作流在 PR 和 push main 时运行 bridge 单测、compileall 和 Ruff；
   `delivery-gate` 工作流只在 PR 时运行，调用只读 `delivery-gate` 校验任务契约、
   交付目录、审批哈希和 release commit 绑定。
-- 合并前经理必须运行 `run-release-check`；`merge-delivery` 在调用 gh 前复用同一
-  本地交付门禁，不能只依赖 manifest 字符串和 GitHub checks。
+- `run-release-check` 只在 `H2` 四 checks 全绿并标记 Ready 后、合并前运行，审批前禁止运行；
+  `merge-delivery` 在调用 gh 前复用同一本地交付门禁，不能只依赖 manifest 字符串和 GitHub checks。
 - `release` 审批必须基于精确 `H1` 上三个代码 checks 全绿且 `delivery-gate` 为预期未就绪失败；
   合并必须基于 `H2` 上四个必需 checks 全绿；不得基于旧 run、pending run 或“本地跑过”请求用户批准。
 - 分支保护由 `protect-main` 通过 `gh api` 配置；它需由经理在真实仓库执行一次，
@@ -545,8 +588,8 @@ job 写证据前预算耗尽按 §5.0 同 revision 续作；CI 因同一测试�
 - 任务分支合并后由经理清理；不得删除 `main` 或其他任务分支。
 - PR 标题使用带 scope 的 Conventional Commits，并包含 `TASK-ID`。
 - PR 正文引用任务契约、Spec、交付目录、审批文件和实际验证结果。
-- 用户批准后进入快速合并路径：`publish-stage` 生成 `H2` → 等待四个 checks →
-  `run-release-check` → `merge-delivery`。此路径不再夹带文档润色、测试优化或实现修改。
+- 用户批准后进入快速合并路径：`publish-stage` 生成 `H2` → 等待四个必需 checks 全绿 →
+  经理标记 Ready → `run-release-check` → `merge-delivery`。此路径不再夹带文档润色、测试优化或实现修改。
 
 ## 8. 交付目录与状态机
 
@@ -613,8 +656,10 @@ Linux 使用 `sha256sum <file>`。
 - 按阶段核对 CI：`IN_REVIEW`/`IN_QA` 阶段只要求三个代码 checks（`backend`、`frontend`、`agent-bridge`）
   为 `SUCCESS`，`delivery-gate` 的预期未就绪失败不算验收失败；release/合并阶段才要求 `H1` 上三个代码
   checks `SUCCESS` 且 `delivery-gate` 为预期未就绪失败、`H2` 上四个必需 checks 全绿。
-- 本地 `run-release-check` 是否通过；`merge-delivery` 的本地门禁是否通过。
-- Draft PR 是否只在 `H2` 四 checks 全绿后由经理标记 Ready，其他时点无任何角色提前标记。
+- 审批前的 `delivery-gate` 失败是否只属于 `quality_gates` 尚未全部 `passed` 等预期集合；是否未运行、
+  也未声称 `run-release-check` 已通过。
+- 本地 `run-release-check` 是否在标记 Ready 之后、合并之前通过；`merge-delivery` 的本地门禁是否通过。
+- Draft PR 是否只在 `H2` 四 checks 全绿后由经理标记 Ready，其他时点无任何角色提前标记；Ready 后有无新 commit。
 - CI 结果是否来自审批绑定的精确 head；`H1` 与 `H2` 是否紧邻，审批哈希是否仍匹配。
 - 员工报告是否在 80% 预算节点完成；job 是否因缺少证据或反复返工而需要同 revision 恢复。
 
@@ -686,6 +731,10 @@ Linux 使用 `sha256sum <file>`。
   `H2` 后四个必需 checks 全绿才可合并；Draft PR 只在 `H2` 四 checks 全绿后由经理标记 Ready；
   Dev 更新既有 Draft PR、不重复创建；80% 收口、同 revision 续作和两次无效停止集中到 §5.0；
   四类 bridge 异常改为“禁止/允许/记录”表；附录 C 修正数据来源口径。
+- [x] v1.2 Revision 5 关闭复审 N1～N4：审批前不再运行或声称 `run-release-check`（N1）；
+  快速路径包含“四个必需 checks 全绿 → 经理标记 Ready → `run-release-check` → `merge-delivery`”（N2）；
+  “预期未就绪失败”覆盖 `quality_gates` 尚未全部 `passed` 且不吞掉真实失败（N3）；
+  §3.3 区分 Dev 维护 PR 标题/正文与经理独占 Draft→Ready（N4）。
 - [ ] 仓库分支保护已由经理在真实仓库执行 `protect-main`，管理员同样受约束。
 - [ ] 下一个任务按 `tasks.md` 的 `T03-xx` 切片执行，验证 1.5 人日/20 文件/60 分钟任务包上限有效。
 - [ ] 修复 bridge 的 `cleanup-delivery` 后置状态读取缺陷，并补充回归测试。
