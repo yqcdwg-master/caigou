@@ -168,10 +168,41 @@ BASELINE_ROLE_PERMISSIONS: Mapping[str, tuple[str, ...]] = MappingProxyType(
 )
 
 
-def baseline_role_permissions() -> Mapping[str, tuple[str, ...]]:
-    """返回不可变的角色到基线权限映射。"""
+# 后续 Spec 的角色授权扩展；键必须来自 SPEC-02 基线角色。
+_role_permission_extensions: dict[str, tuple[str, ...]] = {}
 
-    return BASELINE_ROLE_PERMISSIONS
+
+def register_role_permissions(
+    role_code: str, codes: Iterable[str]
+) -> tuple[str, ...]:
+    """向基线角色追加权限编码；重复编码幂等合并，非法输入直接失败。"""
+
+    if role_code not in BASELINE_ROLE_PERMISSIONS:
+        raise PermissionRegistryError(f"未知角色编码: {role_code!r}")
+    normalized = tuple(dict.fromkeys(codes))
+    for code in normalized:
+        validate_permission_code(code)
+    ensure_registered_permissions(normalized)
+    merged = tuple(
+        dict.fromkeys((*_role_permission_extensions.get(role_code, ()), *normalized))
+    )
+    _role_permission_extensions[role_code] = merged
+    return merged
+
+
+def baseline_role_permissions() -> Mapping[str, tuple[str, ...]]:
+    """返回“SPEC-02 基线 + 已注册扩展”的不可变角色权限映射。"""
+
+    return MappingProxyType(
+        {
+            role_code: tuple(
+                dict.fromkeys(
+                    (*codes, *_role_permission_extensions.get(role_code, ()))
+                )
+            )
+            for role_code, codes in BASELINE_ROLE_PERMISSIONS.items()
+        }
+    )
 
 
 def _validate_baseline_role_permissions() -> None:

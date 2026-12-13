@@ -30,3 +30,18 @@ export interface ApiError {
   details?: Record<string, unknown>;
   cause?: unknown;
 }
+
+/** 运行时收窄未知异常是否为统一 `ApiError`。 */
+export function isApiError(error: unknown): error is ApiError {
+  if (typeof error !== 'object' || error === null) {
+    return false;
+  }
+  const candidate = error as Partial<ApiError>;
+  return (
+    typeof candidate.kind === 'string' &&
+    typeof candidate.status === 'number' &&
+    typeof candidate.code === 'string' &&
+    typeof candidate.title === 'string' &&
+    typeof candidate.traceId === 'string'
+  );
+}

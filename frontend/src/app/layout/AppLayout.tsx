@@ -1,7 +1,8 @@
 import { Button, Layout, Menu, Space, Typography, theme } from 'antd';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { CSSProperties } from 'react';
+import { isActionAllowed } from '../../shared/permissions/allowedActions';
 import { useSession } from '../auth/AuthProvider';
 import { getSelectedNavigationKey, navigationItems } from '../navigation';
 
@@ -19,15 +20,26 @@ const headerStyle: CSSProperties = {
   paddingInline: 24,
 };
 
-const menuItems = navigationItems.map(({ key, label }) => ({ key, label }));
-
 export function AppLayout() {
   const location = useLocation();
   const navigate = useNavigate();
   const { token } = theme.useToken();
-  const { principal, user, logout } = useSession();
+  const { principal, user, logout, allowedActions } = useSession();
   const [loggingOut, setLoggingOut] = useState(false);
   const selectedKey = getSelectedNavigationKey(location.pathname);
+
+  // 菜单仅按服务端返回的 allowedActions 过滤，不根据角色名称推断。
+  const menuItems = useMemo(
+    () =>
+      navigationItems
+        .filter(
+          (item) =>
+            item.requiredAction === undefined ||
+            isActionAllowed(allowedActions, item.requiredAction),
+        )
+        .map(({ key, label }) => ({ key, label })),
+    [allowedActions],
+  );
 
   // `/me` 为权威展示信息；未就绪时回退到 OIDC profile。
   const displayName = principal?.user.displayName || user?.name || user?.subject || '';

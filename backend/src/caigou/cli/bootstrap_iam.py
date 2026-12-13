@@ -18,6 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from caigou.db.session import async_session_factory
+from caigou.platform.base import permissions as _base_permissions  # noqa: F401
 from caigou.platform.iam.models import Role, RolePermission
 from caigou.platform.iam.permissions import (
     baseline_role_permissions,

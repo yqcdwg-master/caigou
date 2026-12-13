@@ -54,6 +54,20 @@ describe('AppLayout', () => {
     expect(screen.getByText('applicant@example.com')).toBeInTheDocument();
   });
 
+  it('基础数据菜单按 allowedActions 过滤', async () => {
+    setMockSession({
+      isAuthenticated: true,
+      principal: meFixture,
+      allowedActions: ['supplier:read'],
+    });
+
+    renderLayout();
+
+    expect(await screen.findByText('供应商')).toBeInTheDocument();
+    expect(screen.queryByText('采购类别')).not.toBeInTheDocument();
+    expect(screen.queryByText('手工汇率')).not.toBeInTheDocument();
+  });
+
   it('提供 IAM 用户导航', async () => {
     const user = userEvent.setup();
     setMockSession({ isAuthenticated: true, principal: meFixture });

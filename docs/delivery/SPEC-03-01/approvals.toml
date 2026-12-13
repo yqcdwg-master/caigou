@@ -1,0 +1,62 @@
+schema_version = 1
+task_id = "SPEC-03-01"
+
+[[event]]
+gate = "requirements"
+action = "approved"
+at = "2026-12-12T20:45:20+08:00"
+by = "user"
+recorded_by = "manager"
+statement = "确认需求"
+artifacts = ["requirements.md"]
+artifact_sha256 = ["3bac93e330f717be2ddce50f983ff43abef2b98772f415b120d4ffcc8cf9120f"]
+commit_sha = ""
+reason = ""
+
+[[event]]
+gate = "design"
+action = "approved"
+at = "2026-12-12T20:59:58+08:00"
+by = "user"
+recorded_by = "manager"
+statement = "确认技术方案"
+artifacts = ["design.md"]
+artifact_sha256 = ["df0051ae32211ce18b91515fd6b41e4853bea471af92062da564b0a2d6a9f947"]
+commit_sha = ""
+reason = ""
+
+[[event]]
+gate = "release"
+action = "approved"
+at = "2026-12-13T07:28:59+08:00"
+by = "user"
+recorded_by = "manager"
+statement = "批准上线"
+artifacts = ["test-report.md", "release.md"]
+artifact_sha256 = ["31c8198dc041c88c1b6107071b782f55b3d5c9fe53a9b947e4099a2fd609430f", "ecec9f67aff8f33fa25c28ae3c5f57f6213e34e07df24a85f334342b5137f82c"]
+commit_sha = "a17d6a200f5bf83a2d85358ff4bb5c90fd13ec29"
+reason = ""
+
+[[event]]
+gate = "release"
+action = "invalidated"
+at = "2026-12-13T07:34:06+08:00"
+by = "manager"
+recorded_by = "manager"
+statement = ""
+artifacts = ["test-report.md", "release.md"]
+artifact_sha256 = ["31c8198dc041c88c1b6107071b782f55b3d5c9fe53a9b947e4099a2fd609430f", "ecec9f67aff8f33fa25c28ae3c5f57f6213e34e07df24a85f334342b5137f82c"]
+commit_sha = "a17d6a200f5bf83a2d85358ff4bb5c90fd13ec29"
+reason = "CI frontend 两次在 FxRatesPage 下拉选择测试上因 aria-expanded 时序失败；测试交互需修复并重新验证，release 审批失效。"
+
+[[event]]
+gate = "release"
+action = "approved"
+at = "2026-12-13T08:21:10+08:00"
+by = "user"
+recorded_by = "manager"
+statement = "批准上线"
+artifacts = ["test-report.md", "release.md"]
+artifact_sha256 = ["8390f507ad50b020c0a0a8edb8c5e80ca326eb98ee50edae8e6f68acb39e1e11", "48663d948a39581db3d37f71fae274be235e8409ab8b7c89879677e80e33d6eb"]
+commit_sha = "347286bbff695f6058c719ca07551aab78b70200"
+reason = ""

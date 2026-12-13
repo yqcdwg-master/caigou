@@ -21,13 +21,33 @@ EXPECTED_ROLES = {
 }
 
 EXPECTED_ROLE_PERMISSIONS = {
-    "AUDITOR": {"iam_user:read"},
+    "BUYER": {
+        "base_data:read",
+        "fx_rate:read",
+        "fx_rate:register",
+        "supplier:import",
+        "supplier:read",
+    },
+    "PURCHASE_MANAGER": {
+        "base_data:read",
+        "fx_rate:read",
+        "supplier:read",
+    },
+    "AUDITOR": {
+        "base_data:read",
+        "fx_rate:read",
+        "iam_user:read",
+        "supplier:read",
+    },
     "ADMIN": {
+        "base_data:manage",
+        "base_data:read",
         "iam_role:manage",
         "iam_role:read",
         "iam_user:manage",
         "iam_user:read",
     },
+    "INTEGRATION": {"supplier:import"},
 }
 
 
@@ -56,7 +76,7 @@ def test_bootstrap_iam_writes_baseline_and_is_idempotent(
 
     roles = fetch_all(database_url, "SELECT code FROM iam.role ORDER BY code")
     assert {row["code"] for row in roles} == EXPECTED_ROLES
-    assert first_counts == {"roles": 8, "role_permissions": 5}
+    assert first_counts == {"roles": 8, "role_permissions": 19}
 
     rows = fetch_all(
         database_url,
