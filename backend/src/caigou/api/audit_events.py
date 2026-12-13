@@ -216,7 +216,8 @@ async def export_audit_events(
         headers={
             "Content-Disposition": (
                 "attachment; filename*=UTF-8''" + filename
-            )
+            ),
+            "X-Content-Type-Options": "nosniff",
         },
     )
 

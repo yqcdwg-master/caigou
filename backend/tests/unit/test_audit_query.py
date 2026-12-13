@@ -156,3 +156,11 @@ def test_serialize_csv_escapes_json_and_columns() -> None:
     assert parsed[1][3] == "attachment.linked"
     assert '"a,b\\"c"' in parsed[1][7]
     assert parsed[1][8] == '{"note":"line1\\nline2"}'
+
+
+def test_serialize_csv_guards_formula_cells() -> None:
+    row = _event()
+    row.reason = "=cmd|' /C calc'!A0"
+    content = serialize_csv([row])
+    parsed = list(csv.reader(io.StringIO(content)))
+    assert parsed[1][6].startswith("'=")

@@ -264,6 +264,12 @@ def _json_text(value: dict[str, object] | None) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
 
+def _csv_safe(value: str) -> str:
+    if value and value[0] in ("=", "+", "-", "@"):
+        return "'" + value
+    return value
+
+
 def serialize_csv(rows: list[AuditEvent]) -> str:
     buffer = io.StringIO()
     writer = csv.writer(buffer, lineterminator="\n")
@@ -271,15 +277,15 @@ def serialize_csv(rows: list[AuditEvent]) -> str:
     for row in rows:
         writer.writerow(
             [
-                row.occurred_at.astimezone(UTC).isoformat(),
-                row.trace_id,
-                str(row.actor_id) if row.actor_id else "",
-                row.action,
-                row.aggregate_type,
-                str(row.aggregate_id),
-                row.reason or "",
-                _json_text(row.before_json),
-                _json_text(row.after_json),
+                _csv_safe(row.occurred_at.astimezone(UTC).isoformat()),
+                _csv_safe(row.trace_id),
+                _csv_safe(str(row.actor_id) if row.actor_id else ""),
+                _csv_safe(row.action),
+                _csv_safe(row.aggregate_type),
+                _csv_safe(str(row.aggregate_id)),
+                _csv_safe(row.reason or ""),
+                _csv_safe(_json_text(row.before_json)),
+                _csv_safe(_json_text(row.after_json)),
             ]
         )
     return buffer.getvalue()
