@@ -10,7 +10,7 @@ recorded_by = "manager"
 statement = "确认需求"
 artifacts = ["requirements.md"]
 artifact_sha256 = ["7cad16ab05d560f4ed48e83ee21a72f98f380be58dbb0d0e227b3f6f7cd00eae"]
-commit_sha = ""
+commit_sha = "3efee8b4a83121d462ed660752253331e75c5d58"
 reason = "用户指令：AGENTS.md 开发模式改为 PM/TL/Dev/QA 四阶段由同一 agent 实现，不再拆分为独立 Claude Code 员工"
 
 [[event]]
@@ -22,7 +22,7 @@ recorded_by = "manager"
 statement = "确认技术方案"
 artifacts = ["design.md"]
 artifact_sha256 = ["4185138d2f4bd42416ac8c104a4c1e15441c747293346e02344be415b8c3de1c"]
-commit_sha = ""
+commit_sha = "3efee8b4a83121d462ed660752253331e75c5d58"
 reason = "仅修订 AGENTS.md 治理章节，保持审批、分支保护与交付证据不变"
 
 [[event]]
@@ -34,5 +34,5 @@ recorded_by = "manager"
 statement = "批准上线"
 artifacts = ["test-report.md", "release.md"]
 artifact_sha256 = ["2825d343367667ee26ba25384e2f23937576eb728564ce9e1ada90b235a382c8", "76ef39a3c4a38b091df27dfa21867f2d836d994b6ef5974096d8b81b9f06b6bf"]
-commit_sha = ""
+commit_sha = "3efee8b4a83121d462ed660752253331e75c5d58"
 reason = "用户指令：合并这个 MR"
