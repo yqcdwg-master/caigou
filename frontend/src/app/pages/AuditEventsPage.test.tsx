@@ -182,6 +182,8 @@ describe('AuditEventsPage', () => {
     expect(await screen.findByText('VALIDATION_FAILED')).toBeInTheDocument();
     expect(screen.getByText('invalid-cursor-trace')).toBeInTheDocument();
     expect(screen.getByText('attachment.revoked')).toBeInTheDocument();
+    expect(screen.getByText('第 1 页')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '上一页' })).toBeDisabled();
   });
 
   it('导出使用已应用筛选而非尚未提交的表单值', async () => {

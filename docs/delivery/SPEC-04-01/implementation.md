@@ -20,6 +20,7 @@
   `Content-Disposition` 文件名解析。
 - 新增 `AttachmentUploader`，权限读取 `/me.allowedActions`。上传状态覆盖哈希、意图、
   直传、确认、成功和失败，同一时刻只允许一个上传，失败后保留文件名、类型、大小和重试入口。
+  成功状态展示服务端返回的文件名、大小、上传/扫描状态和 SHA-256。
 - 新增 `AttachmentList`，展示服务端元数据；下载动作只由 `attachment:download` 控制，
   先请求授权再消费短期下载 URL。
 - 新增 `/audit/events` 路由和“审计记录”导航。页面支持对象类型、对象 ID、操作人、动作和
@@ -34,7 +35,7 @@
   撤销后下载和绑定拒绝、无动作 403、跨组织 404、审计查询、CSV 导出和敏感内容排除。
 - 新增显式启用的真实 MinIO 冒烟测试，只有 smoke 标志、endpoint、bucket、access key
   和 secret 同时存在时才执行。测试覆盖预签名 PUT、服务端读取和完成确认、绑定、
-  预签名 GET、撤销后拒绝、测试对象删除和删除后列表复核。
+  预签名 GET、撤销后拒绝，并按创建时间计算精确对象键完成删除和存在性复核。
 - README、SPEC-04 `tasks.md` 和本报告记录同一组实际验证结果。
 
 ## 2. 文件清单
@@ -66,11 +67,19 @@
 | `frontend/pnpm lint` | PASS |
 | `frontend/pnpm typecheck` | PASS |
 | 前端附件/审计定向测试 | PASS |
-| 前端全量 `pnpm test` | PASS，31 files / 178 tests |
+| 前端全量 `pnpm test` | PASS，31 files / 182 tests |
 | 前端 `pnpm build` | PASS，Vite 1628 modules；仅有既有大 chunk 提示 |
 
 默认后端全量门禁跳过的唯一用例是显式 MinIO 网络冒烟。该用例随后在
 `CAIGOU_S3_SMOKE=1` 下单独执行并通过，bucket 经检查为空后删除，临时服务停止。
+
+### TL 预审收口
+
+- 上传成功态补齐服务端 SHA-256 展示，满足 AC-01 的哈希可见要求。
+- 新增哈希失败、直传失败后不确认及网络恢复后重试测试。
+- 非法游标会回退到最近成功页，保留结果、筛选条件、页码和返回操作状态。
+- 新增 `apiBlobRequest` 的二进制响应与 401 会话清理定向测试。
+- MinIO 清理改为按服务端 `createdAt` 和附件 ID 计算精确对象键，避免跨月或分页列表导致漏删。
 
 ## 4. 偏差与环境说明
 

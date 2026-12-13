@@ -11,7 +11,7 @@ import {
 } from 'antd';
 import type { TableProps } from 'antd';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   exportAuditEvents,
   listAuditEvents,
@@ -99,8 +99,10 @@ export function AuditEventsPage() {
   const [cursor, setCursor] = useState<string | null>(null);
   const [cursorHistory, setCursorHistory] = useState<Array<string | null>>([]);
   const [detail, setDetail] = useState<AuditEvent | null>(null);
+  const [pageError, setPageError] = useState<ApiError | null>(null);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<ApiError | null>(null);
+  const handledCursorError = useRef<ApiError | null>(null);
 
   const query = useQuery<AuditEventList, ApiError>({
     queryKey: ['audit-events', applied, cursor],
@@ -122,14 +124,35 @@ export function AuditEventsPage() {
         ])
       : undefined;
   const visiblePage = query.data ?? fallbackPage;
+  const visibleError = pageError ?? (query.isError ? query.error : null);
+
+  useEffect(() => {
+    if (
+      !query.isError ||
+      !query.error ||
+      cursor === null ||
+      cursorHistory.length === 0 ||
+      handledCursorError.current === query.error
+    ) {
+      return;
+    }
+    handledCursorError.current = query.error;
+    setPageError(query.error);
+    setCursor(cursorHistory[cursorHistory.length - 1]);
+    setCursorHistory((history) => history.slice(0, -1));
+  }, [cursor, cursorHistory, query.error, query.isError]);
 
   function applyFilters(): void {
+    handledCursorError.current = null;
+    setPageError(null);
     setApplied(formToQuery(form));
     setCursor(null);
     setCursorHistory([]);
   }
 
   function resetFilters(): void {
+    handledCursorError.current = null;
+    setPageError(null);
     setForm({ ...EMPTY_FORM });
     setApplied({});
     setCursor(null);
@@ -148,6 +171,8 @@ export function AuditEventsPage() {
     if (!nextCursor) {
       return;
     }
+    handledCursorError.current = null;
+    setPageError(null);
     setCursorHistory((history) => [...history, cursor]);
     setCursor(nextCursor);
   }
@@ -156,6 +181,8 @@ export function AuditEventsPage() {
     if (cursorHistory.length === 0) {
       return;
     }
+    handledCursorError.current = null;
+    setPageError(null);
     setCursor(cursorHistory[cursorHistory.length - 1]);
     setCursorHistory((history) => history.slice(0, -1));
   }
@@ -294,9 +321,9 @@ export function AuditEventsPage() {
         </Space>
       </Card>
 
-      {query.isError && query.error ? (
+      {visibleError ? (
         <div style={{ marginBottom: 16 }}>
-          <ProblemAlert error={query.error} />
+          <ProblemAlert error={visibleError} />
         </div>
       ) : null}
       {exportError ? (

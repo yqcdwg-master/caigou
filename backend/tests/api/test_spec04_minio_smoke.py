@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import os
 from collections.abc import Callable, Iterator
-from datetime import UTC, datetime
+from datetime import datetime
 from uuid import UUID
 
 import httpx
@@ -130,6 +130,10 @@ async def test_real_minio_upload_read_download_and_revoke(
     assert created.status_code == 201, created.text
     created_body = created.json()
     attachment_id = created_body["id"]
+    created_at = datetime.fromisoformat(created_body["createdAt"])
+    object_key = (
+        f"org/{created_body['orgId']}/{created_at:%Y/%m}/{attachment_id}"
+    )
 
     try:
         async with httpx.AsyncClient(timeout=20) as network:
@@ -184,25 +188,13 @@ async def test_real_minio_upload_read_download_and_revoke(
         assert denied.status_code == 409
         assert denied.json()["code"] == "ATTACHMENT_REVOKED"
     finally:
-        prefix = f"org/{hq_id}/{datetime.now(UTC):%Y/%m}/"
-        response = minio_storage._client.list_objects_v2(
+        minio_storage._client.delete_object(
             Bucket=minio_storage._bucket,
-            Prefix=prefix,
+            Key=object_key,
         )
-        for item in response.get("Contents", []):
-            key = str(item.get("Key") or "")
-            if attachment_id in key:
-                minio_storage._client.delete_object(
-                    Bucket=minio_storage._bucket,
-                    Key=key,
-                )
         remaining = minio_storage._client.list_objects_v2(
             Bucket=minio_storage._bucket,
-            Prefix=prefix,
+            Prefix=object_key,
         )
-        assert not [
-            item
-            for item in remaining.get("Contents", [])
-            if attachment_id in str(item.get("Key") or "")
-        ]
+        assert not remaining.get("Contents")
         minio_storage._client.close()

@@ -79,7 +79,7 @@ pnpm test
 pnpm build
 ```
 
-SPEC-04-01 本地结果：后端收集 261 项，默认全量运行 `260 passed, 1 skipped`，跳过项为显式启用的真实 MinIO 冒烟；该冒烟另以本地 MinIO `RELEASE.2025-04-22T22-12-26Z` 执行并通过。前端 `31 files / 178 tests`，lint、typecheck、test、build 均通过。Alembic 已在专用测试库完成 `20261213_0006 -> 20261213_0005 -> 20261213_0006` 往返。
+SPEC-04-01 本地结果：后端收集 261 项，默认全量运行 `260 passed, 1 skipped`，跳过项为显式启用的真实 MinIO 冒烟；该冒烟另以本地 MinIO `RELEASE.2025-04-22T22-12-26Z` 执行并通过。前端 `31 files / 182 tests`，lint、typecheck、test、build 均通过。Alembic 已在专用测试库完成 `20261213_0006 -> 20261213_0005 -> 20261213_0006` 往返。
 
 CI 还包含迁移升级/回退、`bootstrap_iam` 与 `seed_dev` 双跑幂等门禁；2026-12-12 远端首跑已通过（后端 run `48949869416`、前端 run `48949869471`）。
 

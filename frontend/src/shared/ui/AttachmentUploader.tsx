@@ -180,7 +180,7 @@ export function AttachmentUploader({
             type="success"
             showIcon
             title={`${attachment.fileName} 已上传`}
-            description={`${attachment.uploadStatus} / ${attachment.scanStatus}，大小 ${attachment.sizeBytes} 字节`}
+            description={`${attachment.uploadStatus} / ${attachment.scanStatus}，大小 ${attachment.sizeBytes} 字节，SHA-256 ${attachment.sha256}`}
           />
         ) : null}
         {error ? <ProblemAlert error={error} /> : null}

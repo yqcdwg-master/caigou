@@ -46,5 +46,5 @@ T04-04 涉及两项可独立验收的能力，T04-05 跨前端、后端和本地
 | 2026-12-13 | T04-03 审计查询与导出 | 待发布审批 | `docs/delivery/T04-03/`、后端 259 passed、前端 156 tests | 需求/方案已确认；代码审查 PASS；QA PASS |
 | 2026-12-13 | T04-01～T04-03 合并记录 | 已合入 `main` | #9 `2b1608c`、#10 `2251b5a`、#11 `1187b87` | 后续交付仅包含 T04-04 和 T04-05 |
 | 2026-12-13 | SPEC-04-01 立项 | 需求待确认 | [任务契约](../../tasks/SPEC-04-01-attachments-audit-ui-and-regression.md) | T04-04、T04-05 统一交付，尚未实施 |
-| 2026-12-14 | T04-04 前端附件与审计 | 实现和 Dev 自测完成 | [implementation.md](../../delivery/SPEC-04-01/implementation.md) | 前端 31 files / 178 tests；上传前置元数据、非法游标保留结果已覆盖 |
+| 2026-12-14 | T04-04 前端附件与审计 | 实现和 Dev 自测完成 | [implementation.md](../../delivery/SPEC-04-01/implementation.md) | 前端 31 files / 182 tests；上传前置元数据、成功哈希、失败重试和非法游标回退已覆盖 |
 | 2026-12-14 | T04-05 集成与真实环境 | 实现证据完成，待独立 QA | [implementation.md](../../delivery/SPEC-04-01/implementation.md) | 后端全量 260 passed / 1 optional skipped；MinIO 显式冒烟 1 passed；迁移 `0006 -> 0005 -> 0006` |

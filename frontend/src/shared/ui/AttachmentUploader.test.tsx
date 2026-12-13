@@ -29,6 +29,7 @@ beforeEach(() => {
 
 afterEach(() => {
   server.resetHandlers();
+  vi.restoreAllMocks();
 });
 
 afterAll(() => {
@@ -108,6 +109,7 @@ describe('AttachmentUploader', () => {
     expect(await screen.findByText('规格书.pdf 已上传')).toBeInTheDocument();
     expect(screen.getByText('application/pdf / 3 字节')).toBeInTheDocument();
     expect(screen.getByText(/CLEAN \/ CLEAN/)).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(`SHA-256 ${'a'.repeat(64)}$`))).toBeInTheDocument();
     expect(requests).toEqual(['intent', 'upload', 'complete']);
     expect(intentBody).toMatchObject({
       fileName: '规格书.pdf',
@@ -178,5 +180,87 @@ describe('AttachmentUploader', () => {
       ),
     );
     await first;
+  });
+
+  it('文件哈希失败时不创建上传意图并允许重新选择', async () => {
+    const user = userEvent.setup();
+    const file = new File(['pdf'], 'broken.pdf', { type: 'application/pdf' });
+    Object.defineProperty(file, 'arrayBuffer', {
+      configurable: true,
+      value: vi.fn().mockRejectedValue(new Error('文件读取失败')),
+    });
+
+    render(<AttachmentUploader orgId="org-1" />);
+    await user.upload(screen.getByLabelText('选择附件'), file);
+
+    expect(await screen.findByText('文件处理失败')).toBeInTheDocument();
+    expect(screen.getByText('文件读取失败')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /选择文件并上传/ })).toBeEnabled();
+  });
+
+  it('直传失败时不调用完成确认，修正网络后可重试', async () => {
+    const user = userEvent.setup();
+    let uploadCalls = 0;
+    let completeCalls = 0;
+    server.use(
+      http.post(/\/api\/v1\/attachments\/upload-intents$/, () =>
+        HttpResponse.json(
+          {
+            id: 'attachment-retry',
+            orgId: 'org-1',
+            fileName: 'retry.pdf',
+            contentType: 'application/pdf',
+            sizeBytes: 3,
+            sha256: 'b'.repeat(64),
+            uploadStatus: 'PENDING',
+            scanStatus: 'PENDING',
+            version: 1,
+            createdBy: 'user-1',
+            createdAt: '2026-12-13T00:00:00Z',
+            completedAt: null,
+            uploadUrl: 'http://storage.test/upload?signature=retry',
+            uploadExpiresAt: '2026-12-13T00:05:00Z',
+          },
+          { status: 201 },
+        ),
+      ),
+      http.put('http://storage.test/upload', () => {
+        uploadCalls += 1;
+        return new HttpResponse(null, { status: uploadCalls === 1 ? 503 : 200 });
+      }),
+      http.post(/\/api\/v1\/attachments\/attachment-retry\/complete$/, () => {
+        completeCalls += 1;
+        return HttpResponse.json({
+          id: 'attachment-retry',
+          orgId: 'org-1',
+          fileName: 'retry.pdf',
+          contentType: 'application/pdf',
+          sizeBytes: 3,
+          sha256: 'b'.repeat(64),
+          uploadStatus: 'CLEAN',
+          scanStatus: 'CLEAN',
+          version: 2,
+          createdBy: 'user-1',
+          createdAt: '2026-12-13T00:00:00Z',
+          completedAt: '2026-12-13T00:01:00Z',
+          uploadUrl: null,
+          uploadExpiresAt: null,
+        });
+      }),
+    );
+
+    render(<AttachmentUploader orgId="org-1" />);
+    const file = new File(['pdf'], 'retry.pdf', { type: 'application/pdf' });
+    await user.upload(screen.getByLabelText('选择附件'), file);
+
+    expect(await screen.findByText('ATTACHMENT_UPLOAD_FAILED')).toBeInTheDocument();
+    expect(completeCalls).toBe(0);
+    expect(screen.getByRole('button', { name: /选择文件并上传/ })).toBeEnabled();
+
+    await user.upload(screen.getByLabelText('选择附件'), file);
+
+    expect(await screen.findByText('retry.pdf 已上传')).toBeInTheDocument();
+    expect(uploadCalls).toBe(2);
+    expect(completeCalls).toBe(1);
   });
 });
