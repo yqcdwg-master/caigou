@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { apiRequest, createTraceId, joinApiUrl } from './client';
+import { apiBlobRequest, apiRequest, createTraceId, joinApiUrl } from './client';
 import {
   clearTokenUser,
   getAuthToken,
@@ -358,5 +358,65 @@ describe('apiRequest auth', () => {
     expect(
       window.sessionStorage.getItem('oidc.user:http://localhost:5556/dex:caigou-web'),
     ).toBe('stored');
+  });
+});
+
+describe('apiBlobRequest', () => {
+  it('保留二进制响应、状态和响应头', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(new Blob(['a,b'], { type: 'text/csv' }), {
+          status: 200,
+          headers: {
+            'Content-Type': 'text/csv',
+            'Content-Disposition': 'attachment; filename="audit.csv"',
+          },
+        }),
+      ),
+    );
+
+    const response = await apiBlobRequest('/audit-events/export', {
+      headers: { Accept: 'text/csv' },
+    });
+
+    expect(response.status).toBe(200);
+    expect(response.data.type).toBe('text/csv');
+    expect(response.data.size).toBeGreaterThan(0);
+    expect(response.headers.get('Content-Disposition')).toBe(
+      'attachment; filename="audit.csv"',
+    );
+  });
+
+  it('401 problem 清理 OIDC 会话和内存令牌', async () => {
+    setTokenUser({ id_token: 'id-token-value', access_token: 'access-token-value' });
+    window.sessionStorage.setItem('oidc.user:http://localhost:5556/dex:caigou-web', 'stored');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        problemResponse(
+          {
+            type: 'about:blank',
+            title: 'Unauthorized',
+            status: 401,
+            code: 'TOKEN_EXPIRED',
+            traceId: 'blob-auth-trace',
+          },
+          401,
+        ),
+      ),
+    );
+
+    await expect(apiBlobRequest('/audit-events/export')).rejects.toMatchObject({
+      kind: 'problem',
+      status: 401,
+      code: 'TOKEN_EXPIRED',
+      traceId: 'blob-auth-trace',
+    });
+
+    expect(getAuthToken()).toBeUndefined();
+    expect(
+      window.sessionStorage.getItem('oidc.user:http://localhost:5556/dex:caigou-web'),
+    ).toBeNull();
   });
 });

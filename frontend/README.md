@@ -2,7 +2,7 @@
 
 React 19 + TypeScript + Vite + Ant Design 6 + TanStack Query + React Router 7。
 
-覆盖 SPEC-01 工程基础与 SPEC-02 IAM 前端：Dex OIDC Authorization Code + PKCE 登录、callback、会话续期、路由守卫、`/me` 当前用户、IAM 用户只读查询、`allowedActions` 按钮控制和退出。
+覆盖 SPEC-01 工程基础、SPEC-02 IAM、SPEC-03 基础数据与供应商，以及 SPEC-04 附件和审计前端：Dex OIDC Authorization Code + PKCE 登录、callback、会话续期、路由守卫、`/me` 当前用户、IAM 用户只读查询、`allowedActions` 操作控制、附件组件、审计筛选分页导出和退出。
 
 ## 技术栈
 
@@ -102,10 +102,19 @@ pnpm dev
 | `/auth/callback` | 公开 OIDC 回调页 |
 | `/` | 概览占位页（受保护） |
 | `/system/health` | 系统状态页（受保护） |
+| `/base/suppliers` | 供应商查询页（受保护，需服务端允许） |
+| `/base/data/*` | 基础数据查询页（受保护，需服务端允许） |
+| `/base/fx-rates` | 手工汇率页（受保护，需服务端允许） |
+| `/audit/events` | 审计查询与 CSV 导出页（受保护，需 `audit:read`） |
 | `/iam/users` | IAM 用户查询页（受保护，需服务端允许） |
 | 其他任意路径 | 受保护 404 页面 |
 
 `/iam/users` 支持分页、`status` 筛选、`q` 搜索和 `displayName/email` 排序。页面不发送 `orgId`/`deptId`，数据范围完全由服务端决定；`iam_user:manage` 仅控制“新建用户”按钮展示，本 Spec 无写接口。
+
+`AttachmentUploader` 和 `AttachmentList` 是嵌入业务页面的可复用组件。上传组件在本地计算 SHA-256，
+通过短期 URL 直传对象存储且不附加业务 Bearer token，随后调用完成确认。下载按钮只由
+`attachment:download` 控制。`/audit/events` 使用服务端游标翻页，导出按钮只由
+`audit:export` 控制；非法游标返回错误时保留上一页结果。
 
 桌面优先布局，应用最小宽度 1280px；视口更窄时保持桌面布局并横向滚动。
 
@@ -144,7 +153,7 @@ pnpm test
 pnpm build
 ```
 
-- 当前测试共 **17 个文件 / 104 个测试**，使用 MSW，不需要启动后端或 Dex。
+- 当前测试共 **31 个文件 / 182 个测试**，使用 MSW，不需要启动后端、Dex 或 MinIO。
 - 四步全部通过方视为本地验收通过。
 
 ## CI

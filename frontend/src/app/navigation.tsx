@@ -20,6 +20,7 @@ export const navigationItems: readonly NavigationItem[] = [
     requiredAction: 'base_data:read',
   },
   { key: '/base/fx-rates', label: '手工汇率', requiredAction: 'fx_rate:read' },
+  { key: '/audit/events', label: '审计记录', requiredAction: 'audit:read' },
   { key: '/iam/users', label: 'IAM 用户' },
 ];
 

@@ -3,6 +3,7 @@ import { RequireAction } from './auth/RequireAction';
 import { RequireAuth } from './auth/RequireAuth';
 import { AppLayout } from './layout/AppLayout';
 import { AuthCallbackPage } from './pages/AuthCallbackPage';
+import { AuditEventsPage } from './pages/AuditEventsPage';
 import { BaseDataPage } from './pages/BaseDataPage';
 import { FxRatesPage } from './pages/FxRatesPage';
 import { HealthPage } from './pages/HealthPage';
@@ -81,6 +82,14 @@ export const router = createBrowserRouter([
         element: (
           <RequireAction action="fx_rate:read">
             <FxRatesPage />
+          </RequireAction>
+        ),
+      },
+      {
+        path: 'audit/events',
+        element: (
+          <RequireAction action="audit:read">
+            <AuditEventsPage />
           </RequireAction>
         ),
       },

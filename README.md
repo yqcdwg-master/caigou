@@ -1,6 +1,6 @@
 # 采购系统
 
-面向公司采购业务的 Web 系统。当前仓库交付 SPEC-00/01 工程基础、SPEC-02 IAM 数据面、SPEC-03 基础数据与供应商，以及 SPEC-04 附件上传核心，业务申请、订单等模块在后续 Spec 中实现。
+面向公司采购业务的 Web 系统。当前仓库交付 SPEC-00/01 工程基础、SPEC-02 IAM 数据面、SPEC-03 基础数据与供应商，以及 SPEC-04 附件与审计能力，业务申请、订单等模块在后续 Spec 中实现。
 
 ## 项目组成
 
@@ -20,11 +20,13 @@
   - 后端 `GET /api/v1/me`、`GET /api/v1/iam/users`、`GET /api/v1/iam/users/{id}`。
   - `SELF`/`DEPT`/`ORG`/`ALL_AUDIT` 数据范围在 SQL 层过滤，`orgId`/`deptId` 覆盖参数直接拒绝。
   - 前端路由守卫、`/me` 驱动的当前用户展示、`allowedActions` 控制按钮、401 清会话、403 展示 `traceId`。
-- SPEC-04（部分）：
+- SPEC-04（附件与审计）：
   - 附件上传意图、S3/MinIO 短期上传 URL、完成确认与元数据查询。
   - 服务端校验文件大小、Content-Type、文件头和 SHA-256；数据库只保存元数据与对象键。
   - 附件绑定业务对象、短期下载地址、撤销与不可变保护；业务对象授权由后续 Spec 注册，未注册默认拒绝。
   - 审计查询与有界 CSV 导出，按单据/操作人/动作/时间过滤，游标分页，导出留痕。
+  - 可复用附件上传与列表组件，以及 `/audit/events` 审计页面；菜单和操作只读取 `/me.allowedActions`。
+  - 完整 API 流程、权限负例、真实 PostgreSQL 迁移和真实 MinIO 上传/下载冒烟已有自动化证据。
   - 未配置对象存储时本地可启动，但上传接口返回 503；生产缺少对象存储配置会启动失败。
 
 ## 5 分钟启动
@@ -77,7 +79,9 @@ pnpm test
 pnpm build
 ```
 
-当前本地结果：后端 `138 passed`，前端 `17 files / 104 tests`。CI 还包含迁移升级/回退、`bootstrap_iam` 与 `seed_dev` 双跑幂等门禁；2026-12-12 远端首跑已通过（后端 run `48949869416`、前端 run `48949869471`）。
+SPEC-04-01 本地结果：后端收集 261 项，默认全量运行 `260 passed, 1 skipped`，跳过项为显式启用的真实 MinIO 冒烟；该冒烟另以本地 MinIO `RELEASE.2025-04-22T22-12-26Z` 执行并通过。前端 `31 files / 182 tests`，lint、typecheck、test、build 均通过。Alembic 已在专用测试库完成 `20261213_0006 -> 20261213_0005 -> 20261213_0006` 往返。
+
+CI 还包含迁移升级/回退、`bootstrap_iam` 与 `seed_dev` 双跑幂等门禁；2026-12-12 远端首跑已通过（后端 run `48949869416`、前端 run `48949869471`）。
 
 - 后端细节：[`backend/README.md`](backend/README.md)
 - 前端细节：[`frontend/README.md`](frontend/README.md)
@@ -87,4 +91,4 @@ pnpm build
 
 - 生产 OIDC/SSO 参数未接入；Dex 仅用于本地开发。
 - IAM 用户/角色写接口未实现，仅预留 `iam_user:manage`、`iam_role:manage` 权限码。
-- `CATEGORY`、`ASSIGNED` 数据范围、审计查询、业务模块均未实现。
+- `CATEGORY`、`ASSIGNED` 数据范围及采购申请、订单等业务模块均未实现。
