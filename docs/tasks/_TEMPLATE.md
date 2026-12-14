@@ -43,12 +43,8 @@ allowed_tools = [
   "Bash(pnpm:*)",
   "Bash(git status:*)",
   "Bash(git diff:*)",
-  "Bash(git switch:*)",
   "Bash(git add:*)",
   "Bash(git commit:*)",
-  "Bash(git push -u origin task/T02-09)",
-  "Bash(gh pr create:*)",
-  "Bash(gh pr view:*)",
 ]
 timeout_seconds = 3600
 verification = [
@@ -64,11 +60,11 @@ verification = [
 
 ## 目标
 
-用可观察结果描述本任务完成后应具备的能力，建议 3～5 条：
+按 `tasks.md` 列出本次交付的全部子任务，用可观察的结果描述目标。将整体验证命令列入 `verification`。
 
-- 目标一。
-- 目标二。
-- 目标三。
+| 子任务编号 | 目标 | 依赖 | 修改范围 | 验证方式 |
+| --- | --- | --- | --- | --- |
+| Txx-yy | 待填写 | 待填写 | 待填写 | 待填写 |
 
 ## 必读
 
@@ -90,7 +86,7 @@ verification = [
 - 路径规则：`allowed_paths`/`forbidden_paths` 中以 `/` 结尾的值为目录前缀，其他值为精确文件路径；`forbidden_paths` 优先于 `allowed_paths`。
 - 不修改 `allowed_paths` 之外的文件；`forbidden_paths` 优先于 `allowed_paths`。
 - 不修改需求、技术方案或其他角色的交付产物。
-- 不推送 `main`，不 force push，不 merge/rebase 已发布分支。
+- 复用经理创建的分支和 Draft PR。不新建分支或 PR，不推送、强推、合并或改写已发布历史。
 - 不修改已应用的 Alembic 迁移；如需迁移，必须由经理在契约中显式允许。
 - 不写真实令牌、生产密钥或生产配置，不连接生产数据库。
 - 不声称未执行的验证通过；不得用空文件冒充完成。
@@ -111,10 +107,10 @@ uv run pytest tests/api/test_iam_export.py
 
 ## 报告格式
 
-1. 任务号与 `revision`。
+1. 交付编号、子任务编号与 `revision`。
 2. 状态：完成 / 阻塞 / 失败。
 3. 修改文件清单。
 4. 实际执行的验证命令与结果（含失败输出摘要）。
 5. 与已批准需求/方案的偏差及原因。
 6. 未解决问题与风险。
-7. Dev 额外提供：`task/<TASK-ID>` 分支、commit SHA、Draft PR 链接。
+7. Dev 提供既有 `task/<TASK-ID>` 分支、对应提交和逐项验证结果。QA 汇总验收标准覆盖情况和集成回归结果。

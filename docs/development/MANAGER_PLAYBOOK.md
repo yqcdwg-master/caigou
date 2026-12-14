@@ -2,16 +2,16 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | v1.2 |
+| 文档版本 | v1.3 |
 | 生效日期 | 2026-12-13 |
-| 适用对象 | Codex 开发经理；PM/TL/Dev/QA Claude Code 员工；仓库管理员 |
+| 适用对象 | Codex 开发经理、受派的 Dev/QA Claude Code 员工、仓库管理员 |
 | 上游 | [Spec 驱动开发任务拆分](../07-Spec驱动开发任务拆分.md)、[SPEC-02 执行任务](../specs/SPEC-02-iam-and-data-scope/tasks.md)、[任务桥说明](../../tools/agent_bridge/README.md) |
 | 硬规则入口 | [AGENTS.md](../../AGENTS.md) |
 | 优化依据 | [附录 C：SPEC-03 交付时效复盘](#附录-cspec-03-交付时效复盘) |
 
 ## 1. 目的与效力
 
-本手册把“Codex 开发经理 + PM/TL/Dev/QA 四类 Claude Code 员工”固定为可执行、可审计的仓库制度。它规定角色边界、任务契约、审批、分支保护、交付证据和异常处理。
+本手册落实 [AGENTS.md](../../AGENTS.md) 的四阶段开发规则，规定任务拆分、分派、审批、分支保护、交付证据和异常处理。
 
 效力顺序：
 
@@ -26,7 +26,7 @@
 
 本手册不通过放宽审批、测试或安全边界来提速；提速来自缩短反馈环、减小任务包和减少无效等待。
 
-- 一个 Spec 必须拆成多个可独立交付的 `TASK-ID`，不得把整个 Spec 压成一个任务。
+- 同一 Spec 默认一次交付。按子任务拆分工作量、验证并记录进度，统一审批、审查、回归和合并。
 - 先取得最短闭环证据，再扩展范围；每个阶段都必须在同一会话内留下可执行证据和报告。
 - CI 未在审批绑定的精确 head 上通过时，不得请求用户审批。
 - 同一失败现象连续两次修复无效时，停止盲试，重新分类根因并缩小复现范围。
@@ -34,7 +34,7 @@
 
 | 项目 | 默认目标 |
 | --- | --- |
-| 单个 `TASK-ID` | 不超过 1.5 人日、20 个变更文件、12 条验收标准、1 个可独立验收的垂直切片 |
+| 单个子任务 | 不超过 1.5 人日、20 个变更文件、12 条验收标准、1 个可独立验收的垂直切片 |
 | 单个员工 job | 30 分钟；45 分钟预警；超过 60 分钟必须说明为何不能拆分 |
 | PM 需求 | 10 分钟 |
 | TL 设计 | 15 分钟 |
@@ -48,20 +48,20 @@
 
 ## 2. 角色与边界
 
-Codex 是开发经理。PM、TL、Dev、QA 是四个独立的 Claude Code 员工角色。一个角色不得代替另一个角色做决定，也不得在同一任务内切换角色。
+Codex 负责管理、PM 需求、TL 设计和代码审查。Dev 和 QA 可分别由 Codex 执行或交给 Claude Code 员工。按 PM → TL → Dev → QA 推进，Dev 与 QA 之间执行 TL 代码审查。
 
 | 角色 | 输入 | 只做 | 不得做 | 主要产物 |
 | --- | --- | --- | --- | --- |
-| 经理（Codex） | 用户需求、Spec、任务状态、员工报告 | 创建任务契约、分派与监控、审查 diff、记录审批、合并与清理 | 代替 PM/TL/Dev/QA 做专业决定；代替用户审批；把员工“完成”当作验收通过 | 任务契约、`manifest.toml`、`approvals.toml`、合并记录 |
+| 经理（Codex） | 用户需求、Spec、任务状态、员工报告 | 创建任务契约、管理分支和 PR、分派与监控、审查 diff、记录审批、合并与清理 | 代替用户审批、把员工“完成”当作验收通过 | 任务契约、`manifest.toml`、`approvals.toml`、合并记录 |
 | PM | 用户需求、Spec、业务决策 | 需求、用户故事、验收标准、业务级任务拆分、风险 | 技术方案、接口/数据设计、写代码、决定技术选型 | `requirements.md` |
 | TL | 已确认需求、Spec、现有代码 | 技术方案、接口/数据设计、技术拆分、代码审查、质量门禁 | 改变业务优先级或范围、写产品代码、代替 QA 出测试报告 | `design.md`、`code-review.md` |
-| Dev | 已确认需求与技术方案、任务契约 | 按已批准方案实现代码、单元测试、Bug 修复；发布 `task/<TASK-ID>` 分支和 Draft PR | 修改需求或方案、推送 `main`、force push、merge、扩大范围、修改其他角色产物 | 代码、单元测试、`implementation.md`、分支与 Draft PR |
+| Dev | 已确认需求与技术方案、任务契约 | 在既有交付分支按已批准方案实现代码、单元测试、Bug 修复 | 修改需求或方案、推送 `main`、force push、merge、扩大范围、修改其他角色产物 | 代码、单元测试、`implementation.md` |
 | QA | 已确认需求与方案、实现、代码审查 | 测试用例、自动化/回归测试、测试报告、发布清单、回滚方案 | 决定是否上线、修改生产代码、修改需求或方案、合并 PR | `test-report.md`、`release.md`、测试代码/fixtures |
 
 ### 2.1 角色独立性
 
-- 不允许自审：TL 不得审查自己写的实现；Dev 不得批准自己的设计；QA 不得决定上线。
-- 不允许代签：经理不得代 PM 写需求、代 TL 做设计、代 Dev 写产品代码、代 QA 出测试结论。
+- 各阶段按表中边界分别执行和记录。Codex 自行实现时，也须另行完成 TL 审查和 QA 验证，Dev 自测不能代替任何一项。
+- 分派 Dev 与 QA 时使用独立会话，按阶段限定路径、工具和产物。员工不得操作 PR、记录审批或决定上线。
 - 发现其他角色产物有问题时，当前角色只报告，不直接修改；由经理把返工分派给正确角色。
 - 业务优先级冲突由用户决定；技术方案冲突由 TL 提出并由用户确认；流程冲突由经理裁决。
 - 员工完成状态只表示进程结束，不表示验收通过。经理必须独立检查产物并运行验证。
@@ -70,34 +70,31 @@ Codex 是开发经理。PM、TL、Dev、QA 是四个独立的 Claude Code 员工
 
 ### 3.1 任务编号
 
-- 格式：`<前缀>-<两位以上序号>`，例如 `T02-09`、`T03-02`、`MGR-01`。
-- 一个 `TASK-ID` 只对应一个任务，不得复用。
-- 依赖未验收时不得开始下游任务；在任务契约的 `depends_on` 中声明。
-- `SPEC-XX` 是规格容器，不是任务编号。新任务必须映射到 `tasks.md` 中的一个
-  `T03-xx` 切片；不得再创建覆盖整个 Spec 的 `SPEC-XX` 交付。
-- 历史上的 `SPEC-03-01` 保留为一次完整链路验证，不作为后续任务包大小的先例。
+- `TASK-ID` 唯一标识一次交付，格式为 `<前缀>-<两位以上序号>`。新 Spec 默认用 `SPEC-XX-01`，独立治理任务沿用 `MGR-xx`。已合并的编号和审批记录不得复用。
+- `tasks.md` 中的 `Txx-yy` 是子任务编号，用于跟踪范围、依赖、状态和验证证据。外部依赖填入契约的 `depends_on`，内部依赖以对应子任务的验证结果为准，无需等待单独合并。
+- [SPEC-04](../specs/SPEC-04-attachments-and-audit/tasks.md) 的前三项已合并，剩余 `T04-04` 和 `T04-05` 共用 `SPEC-04-01`。
 
-任务出现以下任一情况时，经理必须在创建契约前拆分，不得先开工再补拆：
+以下阈值按单个子任务计算。命中任一项时，经理在创建契约前细分工作，保持交付编号和 PR 不变。
 
 - 预计超过 1.5 人日或单个员工 job 超过 60 分钟。
 - 预计修改超过 20 个文件或同时触及 3 个以上子系统。
 - 验收标准超过 12 条，或包含两个以上可独立验收的业务能力。
 - 同时需要数据库迁移、后端 API、前端页面和大规模回归，且任意一部分可单独交付。
-- 无法在一个审批周期内完成“实现 → 审查 → 测试 → 审批包”闭环。
+- 无法在一个执行周期内完成实现、定向验证和证据记录。
 
-拆分证据必须写入 `tasks.md` 和任务契约，至少包含：命中的触发条件、拆分后的 `TASK-ID` 列表、各自范围与预期变更文件数。拆分必须在创建任务契约前完成，禁止“先开工再补拆”。
+拆分证据必须写入 `tasks.md` 和任务契约，至少包含：命中的触发条件、拆分后的子任务编号、各自范围与预期变更文件数。拆分必须在创建任务契约前完成，禁止“先开工再补拆”。
 
-拆分后的任务仍遵循一任务、一分支、一 PR、一交付目录；禁止多个 TASK-ID 共用分支或交付目录。历史上的 `SPEC-03-01` 只作为验证记录，不作为任务包大小的先例。
+子任务允许分次提交。不得因拆分、阶段切换、员工交接或返工另建分支、交付目录或 PR。
 
 ### 3.2 任务契约
 
-- 每个任务一个契约文件：`docs/tasks/<TASK-ID>-<slug>.md`。
+- 每次交付只保留一份 `docs/tasks/<TASK-ID>-<slug>.md` 主契约，列出全部子任务和整体验证命令。
 - 必须使用 [`docs/tasks/_TEMPLATE.md`](../tasks/_TEMPLATE.md)，顶部 HTML 注释内包含 TOML 元数据。
 - 必填字段：`task_id`、`spec`、`role`、`phase`、`base_branch`、`allowed_paths`、`forbidden_paths`、`depends_on`、`allowed_tools`、`timeout_seconds`、`verification`。
 - 路径规则：以 `/` 结尾表示目录前缀，其他值表示精确文件路径；`forbidden_paths` 优先于 `allowed_paths`。
 - 元数据是硬边界。经理分派前必须用 `tomllib` 校验语法，并人工检查角色、路径、依赖和验证命令。
 - 正文必须包含：背景、目标、必读、交付物、禁止事项、验证、报告格式。
-- 范围、验收标准、允许路径或技术边界变化时提升 `revision` 并记录原因；角色变化必须新建 `TASK-ID`。
+- 范围、验收标准、允许路径或技术边界变化时提升 `revision` 并记录原因。正常阶段交接沿用原 `TASK-ID`，不得继承上一阶段的写权限。
 - 仅因会话中断、预算耗尽或同一范围内继续写证据而恢复 job，不提升 `revision`；保持契约不变，
   使用 `--resume-session-id` 或同 revision 的续作契约。报告必须记录“续作原因”和“上一会话完成到哪一步”，
   统一口径见 §5.0。
@@ -110,12 +107,12 @@ Codex 是开发经理。PM、TL、Dev、QA 是四个独立的 Claude Code 员工
 
 ### 3.3 分支与交付
 
-- 每任务一个分支：`task/<TASK-ID>`，从 `main` 创建。分支与 Draft PR 骨架在阶段 0 创建，见 §5.1；
+- 每次交付一个分支：`task/<TASK-ID>`，从 `main` 创建。分支与 Draft PR 骨架在阶段 0 创建，见 §5.1；
   PM/TL 产物提交到该分支，`requirements`/`design` 审批绑定当时的精确 head。
-- 每任务一个 Draft PR，目标分支为 `main`。阶段 0 由经理创建骨架并保持 Draft；实现提交、PR 标题/正文维护归 Dev，
-  经理不得代替 Dev 实现。Draft→Ready 状态转换只由经理在 `H2` 上四个必需 checks 全绿后执行，该动作只改 PR 状态、
+- 每次交付一个 Draft PR，目标分支为 `main`。经理统一创建和维护 PR，汇总子任务进度。
+  Draft→Ready 状态转换只由经理在 `H2` 上四个必需 checks 全绿后执行，该动作只改 PR 状态、
   不产生 commit、不扩大审批范围；其他时点任何角色不得标记 Ready。
-- 每任务一个交付目录：`docs/delivery/<TASK-ID>/`，至少包含：
+- 每次交付一个交付目录：`docs/delivery/<TASK-ID>/`，至少包含：
 
 ```text
 manifest.toml
@@ -128,12 +125,12 @@ release.md
 approvals.toml
 ```
 
-- `manifest.toml` 和 `approvals.toml` 只能由经理维护；角色产物由对应员工在契约允许路径内写入。
+- `manifest.toml` 和 `approvals.toml` 只能由经理维护；阶段产物由对应执行者在契约允许路径内写入。
 - 交付目录的状态机、字段和审批失效规则见 [`docs/delivery/README.md`](../delivery/README.md)。
 
 ## 4. 三个用户审批点
 
-用户只有三个审批点：
+按交付编号汇总所有子任务，每个审批点统一申请一次。子任务不重复申请，审批失效时按 §9.2 重新确认。
 
 | Gate | 时点 | 用户指令 | 绑定产物 | 授权下一步 |
 | --- | --- | --- | --- | --- |
@@ -221,8 +218,7 @@ backend/.venv/bin/python tools/agent_bridge/bridge.py delivery-gate <TASK-ID> --
 
 1. `TASK-ID`、当前 revision 和审批 gate。
 2. 绑定产物名与 SHA-256 前 12 位；三个 gate 均附精确 head 短 SHA，`release` gate 另附 `H1` 短 SHA。
-3. `git diff --stat` 摘要和 AC 覆盖结论；`release` gate 必须注明“审批覆盖 PR 完整 diff，同时包含 v1.1 与 v1.2，
-   `main` 尚无 v1.1 基线”。
+3. `git diff --stat` 摘要、子任务清单和 AC 覆盖结论。`release` 审批覆盖 PR 完整 diff。
 4. 实际执行的测试/迁移/CI 结果：三个 gate 均列出三个代码 checks（`backend`、`frontend`、`agent-bridge`）为
    `SUCCESS` 与 `delivery-gate` 的预期未就绪状态；`release` gate 另注明“`H2` 上四个必需 checks 全绿才可合并”
    的判定条件；不得预先声称 `delivery-gate` 已 `SUCCESS`，也不得声称 `run-release-check` 已在审批前通过
@@ -251,7 +247,7 @@ backend/.venv/bin/python tools/agent_bridge/bridge.py delivery-gate <TASK-ID> --
 - **同一 revision 续作**：因预算耗尽、会话中断或证据未写完而恢复时，若范围、AC、允许路径和技术边界均未变化，
   必须保持 revision 不变并使用 `--resume-session-id` 或同 revision 续作；报告必须记录“续作原因”和
   “上一会话完成到哪一步”，不得为补证据另开业务 revision，也不得降低证据要求。
-- **revision 提升**：范围、AC、允许路径或技术边界变化时提升 revision 并记录原因；角色变化必须新建 `TASK-ID`。
+- **revision 提升**：范围、AC、允许路径或技术边界变化时提升 revision 并记录原因。正常阶段交接沿用原 `TASK-ID`，不得继承上一阶段的写权限。
 - **两次无效停止**：同一失败现象连续两次修复无效时，禁止第三次盲试；必须改为最小复现、缩小范围、拆任务或
   重新设计测试策略，并在报告中记录两次假设与证据。
 - 经理按 5～10 分钟间隔查看 job；超过 15 分钟无新事件时检查日志，超过 45 分钟未完成时评估是否拆分或取消。
@@ -259,19 +255,17 @@ backend/.venv/bin/python tools/agent_bridge/bridge.py delivery-gate <TASK-ID> --
 ### 5.1 阶段 0：立项与任务契约
 
 1. 经理读取用户需求、相关 Spec、`tasks.md` 和现有实现；确认前置任务已验收。
-2. 选择 `tasks.md` 中一个可独立验收的切片；按 §3.1 检查文件数、AC 数、子系统和预计 duration。
+2. 列出本次交付覆盖的全部子任务，按 §3.1 逐项核对范围、依赖和工作量。
 3. 分配 `TASK-ID`，从模板创建任务契约，填写元数据和正文。
 4. 在契约中写清角色边界、允许路径、禁止路径、依赖、工具白名单、超时和验证命令。
 5. 创建 `docs/delivery/<TASK-ID>/manifest.toml`，状态为 `DRAFT`；创建 `approvals.toml`，三个 gate 均为 `pending`。
 6. 从 `main` 创建 `task/<TASK-ID>` 分支并打开目标为 `main` 的 Draft PR 骨架，把分支名、PR 编号和 URL 写入 manifest；
-   PR 保持 Draft。后续 PM/TL 产物提交到该分支，Dev 使用同一分支和 PR 实现，经理不得代替 Dev 实现。
+   PR 保持 Draft。后续阶段共用这一分支和 PR。
    此时不得标记 Ready；Ready 只在 `H2` 上四个必需 checks 全绿后由经理执行，其他时点任何角色不得标记 Ready。
 7. 用 `tomllib` 校验契约元数据，检查路径语义和依赖；校验命令见附录 A。
-8. 运行 `bridge.py doctor --json`，确认 Git、gh、Claude CLI、Python、worktree 根和 `.agent-bridge/` 均正常。
+8. 如使用 bridge 分派 Dev 或 QA，按 §6 预检环境和工具。
 9. 确认主 worktree 干净，记录 `origin/main` base SHA；用 bridge 同一解析器预检所有 `verification` 命令的语法和预期耗时。
-10. 通过 bridge 提交 PM 任务，记录 job ID 到 `manifest.toml` 的 `bridge_job_ids`。
-
-若 bridge 不可用，停止分派并先修复 bridge。不得绕过 bridge 直接实现产品代码。
+10. Codex 开始 PM 阶段。后续如分派员工，按 §6 记录实际 job ID。
 
 ### 5.2 阶段 1：PM 需求
 
@@ -310,44 +304,39 @@ backend/.venv/bin/python tools/agent_bridge/bridge.py delivery-gate <TASK-ID> --
 5. 涉及复杂前端交互的测试必须给出确定性策略：优先 `fireEvent` 驱动 antd 下拉/表单，测试主题关闭 motion/wave，
    不打开不必要的 DatePicker 弹层，不使用固定 `sleep`、跳测试或放大超时来掩盖慢交互。
 6. 经理检查方案是否覆盖需求、边界是否清楚、迁移和回滚是否可执行，并按 §3.1 复核切片大小；
-   方案超出任务包上限时，经理拆分 TASK-ID，而不是要求 Dev 在一个会话内完成。
+   单项超限时继续细分子任务，沿用同一交付编号。
 7. 经理先按 §4.1 确认精确 head 的 checks、产物哈希和独立验证均已就绪，再按 §4.2 发出 `确认技术方案` 申请包。
 8. 用户明确确认后，经理计算 `design.md` 的 SHA-256，追加 `design` approved 事件，把 manifest 状态改为 `DESIGN_APPROVED`。
 9. 方案后续变化时，必须使 `design` 和 `release` 审批失效，并重新确认。
 
 ### 5.4 阶段 3：Dev 实现
 
-1. 经理创建 Dev 任务契约：
+1. 经理按主契约明确 Dev 工作范围，可自行执行或分派给 Claude Code 员工。
    - 允许路径只包含本任务产品代码、单元测试和 `implementation.md`。
    - 禁止路径包含需求、设计、其他角色产物、`manifest.toml`、`approvals.toml`、`.github/`、`tools/agent_bridge/`、`main` 写操作。
-   - 工具白名单只授予读取、编辑、运行测试和发布任务分支所需命令。
+   - 工具白名单只授予读取、编辑、运行测试和本地提交所需命令。
    - 任务包按 §3.1 控制在 30 分钟目标内；迁移、后端 API、前端页面或大规模回归不应压进一个 Dev job。
-2. Dev 使用阶段 0 已创建的 `task/<TASK-ID>` 分支和 Draft PR，按已批准方案实现代码和单元测试；
-   不再重复从 `main` 创建分支，实现提交和 PR 状态维护归 Dev。
-3. Dev 开发时先运行受影响的定向测试，只在交接前运行一次完整门禁；不得每改一个文件就重复跑全量套件。
+2. Dev 在阶段 0 已创建的 `task/<TASK-ID>` 分支按依赖顺序实现各子任务和单元测试。
+3. 每项完成后执行定向测试，经理在 `tasks.md` 记录状态和证据。全部实现完成后统一运行完整门禁。
 4. Dev 实际运行契约中的 `verification`，在 `implementation.md` 记录修改文件、验证结果、与方案的偏差和风险。
    到预计用时的 80% 时停止扩展实现，优先完成证据和交接。
-5. Dev 使用 Conventional Commits 提交，推送到阶段 0 已创建的 `task/<TASK-ID>` 分支，并**更新既有 Draft PR**
-   的标题/正文；不得重复创建 PR 或分支：
-   - PR 标题包含 `TASK-ID` 和 scope。
-   - PR 正文引用任务契约、Spec、交付目录和审批文件。
-   - PR 保持 Draft，不得自行标记 Ready、merge 或推送 `main`。
+5. Dev 可按子任务使用 Conventional Commits 分次提交。经理核对后统一推送实现，按 §7.3 更新既有 Draft PR。
 6. Dev 不得 force push、rebase 已发布分支、修改需求或设计、扩大范围、修改其他角色产物。
    测试不稳定时修复交互确定性，不得通过提高 timeout、跳过用例或固定 sleep 通过。
-7. 经理通过 bridge 监控状态；`SUCCEEDED` 后必须：
-   - 检查 bridge result 和 `claude-stderr.log`。
+7. 交接时经理必须完成以下检查。
+   - 如通过 bridge 分派，检查 result 和 `claude-stderr.log`。
    - 审查 `git diff main...task/<TASK-ID>` 或 PR diff。
    - 独立运行验证命令。
    - 核对只修改了允许路径，没有写入密钥或生成物。
    - 等待当前 PR head 上的三个代码 checks（`backend`、`frontend`、`agent-bridge`）；
      `delivery-gate` 的预期未就绪失败不阻断进入 TL 审查，其他代码 checks 失败先回 Dev 修复。
-8. 实现和三个代码 checks 通过后，manifest 状态改为 `IN_REVIEW`，分派 TL 代码审查。
+8. 实现和三个代码 checks 通过后，manifest 状态改为 `IN_REVIEW`，由 Codex 进入 TL 代码审查。
 9. 需要返工时，经理明确失败类别：测试确定性、实现缺陷、设计缺陷或范围变化。仅在同一契约范围内继续时保留 revision；
    范围、AC、允许路径或技术边界变化时创建新 revision。不得静默复用已失效 job。
 
-### 5.5 阶段 4：TL 代码审查
+### 5.5 Dev 与 QA 之间的 TL 代码审查
 
-1. TL 读取需求、设计、实现 diff、测试和 `implementation.md`，产出 `code-review.md`。
+1. TL 审查整个 PR 的 diff，对照需求、设计、测试和 `implementation.md` 逐项核对所有子任务及其接口，产出 `code-review.md`。
 2. 审查至少覆盖：
    - 与需求和设计的一致性，是否有范围蔓延。
    - 正确性、边界条件、错误处理。
@@ -361,16 +350,16 @@ backend/.venv/bin/python tools/agent_bridge/bridge.py delivery-gate <TASK-ID> --
 4. TL 不直接修改代码；需要修改时由经理分派 Dev 返工。
 5. TL 必须核对 PR head 的 CI 结果；三个代码 checks（`backend`、`frontend`、`agent-bridge`）为 `SUCCESS`
    且 `delivery-gate` 仅为预期未就绪失败时，才可给出 `PASS`；任一真实失败或未完成时不得给出 `PASS`。
-6. Dev 推送新 commit 后，TL 必须重新审查，更新 `code-review.md`；旧审查结论失效。复审先看增量 diff，
+6. 实现出现新 commit 后，TL 必须重新审查，更新 `code-review.md`。复审先看增量 diff，
    但必须重新确认受影响的 AC、测试和 CI。
 7. 只有结论为 `PASS`、三个代码 checks 全部成功且 `delivery-gate` 为预期未就绪失败，才能进入 QA；
    manifest 状态改为 `IN_QA`。
 
-### 5.6 阶段 5：QA 测试与发布准备
+### 5.6 阶段 4：QA 测试与发布准备
 
-1. QA 读取需求、设计、实现和代码审查，产出 `test-report.md`：
+1. Codex 自行执行 QA 或单独分派给 Claude Code 员工。QA 读取需求、设计、实现和代码审查，产出 `test-report.md`。
    - 测试环境和 commit SHA。
-   - 用例与验收标准的映射。
+   - 子任务、验收标准、用例和结果的映射，以及跨子任务的集成回归证据。
    - 自动化测试命令和实际结果。
    - 回归范围与结果。
    - 缺陷、严重级别和复现步骤。
@@ -392,8 +381,7 @@ backend/.venv/bin/python tools/agent_bridge/bridge.py delivery-gate <TASK-ID> --
    如需本地预检，只运行只读 `delivery-gate` 诊断，**禁止运行 `run-release-check`**，也不得声称它已通过；
    `quality_gates` 的 `passed` 声明按 §4.1 证据链在用户批准后才写入，审批前不得提前置为 `passed`；
    禁止在代码 checks 失败或 pending 时请求审批。
-7. 经理按 §4.2 发出 `批准上线` 申请包，并在申请包中写明实际交付范围与审批覆盖
-   （`main` 尚无 v1.1 基线，本 PR 同时交付 v1.1 与 v1.2，`release` 审批覆盖完整 diff）。
+7. 全部子任务和集成回归通过后，经理按 §4.2 针对完整 PR 发出一次 `批准上线` 申请。
 8. 用户明确确认后，经理：
    - 计算 `test-report.md` 和 `release.md` 的 SHA-256。
    - 记录当前代码提交 `H1`（当时 PR head）作为审批 commit。
@@ -411,7 +399,7 @@ backend/.venv/bin/python tools/agent_bridge/bridge.py delivery-gate <TASK-ID> --
 10. 任何代码、测试报告或发布清单变化，或 `H2` 不是紧邻 `H1` 的元数据提交，都会使
    `release` 审批失效；必须重新测试和重新批准。
 
-### 5.7 阶段 6：合并、dry-run 与收尾
+### 5.7 合并、dry-run 与收尾
 
 合并前检查（固定顺序：`H2` 四 checks 全绿 → 经理标记 Ready → `run-release-check` → `merge-delivery`）：
 
@@ -460,14 +448,16 @@ backend/.venv/bin/python tools/agent_bridge/bridge.py delivery-gate <TASK-ID> --
 
 ## 6. Bridge 操作规范
 
+§6.1～6.4 适用于选择 bridge 分派 Dev 或 QA 的情况。未使用 bridge 分派时，`bridge_job_ids` 留空。交付校验、CI 与合并门禁始终按 §4、§5 和 §7 执行。
+
 ### 6.1 前置条件
 
 - 仓库已初始化 Git，当前分支和基线正确。
 - `backend/.venv` 存在，`backend/.venv/bin/python` 可执行。
 - `.agent-bridge/` 可写且已被 `.gitignore` 忽略。
 - Claude Code CLI 可用；bridge 的 `status`/`list` 能正常返回。
-- 每个任务开始前运行 `bridge.py doctor --json`，并记录失败项；不得在已知工具不可用时继续分派。
-- 确认主 worktree 干净、`origin/main` 可读取、没有遗留的活动交付或超时 worktree。
+- 首次分派前运行 `bridge.py doctor --json`，并记录失败项。不得在已知工具不可用时继续分派。
+- 确认主 worktree 干净、`origin/main` 可读取、既有交付与目标分支匹配且没有未结束的同一交付 job。
 - 必须用 bridge 同一命令解析器预检全部 `verification`；预检失败不得分派。复杂 shell 语法会直接失败，
   不能等到合并前才发现；否定断言用 `python3 -c` 或 `test` 改写。
 
@@ -478,25 +468,17 @@ backend/.venv/bin/python tools/agent_bridge/bridge.py delivery-gate <TASK-ID> --
 ```bash
 PY=backend/.venv/bin/python
 
-$PY tools/agent_bridge/bridge.py submit \
-  --title "T02-09 Dev 实现：IAM 用户导出" \
-  --prompt-file docs/tasks/T02-09-iam-export.md \
-  --max-budget-usd 5 \
-  --allowed-tools Read Write Edit Glob Grep \
-    'Bash(uv run:*)' \
-    'Bash(git status:*)' \
-    'Bash(git diff:*)' \
-    'Bash(git add:*)' \
-    'Bash(git commit:*)' \
-    'Bash(git push -u origin task/T02-09)' \
-    'Bash(gh pr create:*)'
+$PY tools/agent_bridge/bridge.py dispatch \
+  --task-file docs/tasks/T02-09-iam-export.md \
+  --repo-root . \
+  --max-budget-usd 5
 ```
 
 规则：
 
-- `allowed-tools` 必须与任务契约元数据一致，不得临时扩权。
-- 任务提示文件必须是任务契约本身或经理撰写的返工说明。
-- 记录返回的 `TASK-YYYYMMDD-HHMMSS-abcdef` job ID。
+- 只有主契约的角色、路径、工具和验证命令均适用于本次工作时，才可直接按上例分派。
+- 分派不同阶段或更小范围时，按[任务契约说明](../tasks/README.md)生成限权的分派文件，作为 `--task-file`。复用同一 `task_id` 和工作区，前一 job 结束后再分派下一项。
+- 在 `manifest.toml` 的 `bridge_job_ids` 中核对并记录实际 job ID。
 - 按任务大小设置 `--max-budget-usd`；预算应覆盖实现、验证和写证据，不能只覆盖编码。
 - 不在任务包中放真实密钥、生产数据库或客户敏感数据。
 
@@ -582,12 +564,11 @@ job 写证据前预算耗尽按 §5.0 同 revision 续作；CI 因同一测试�
 
 ### 7.3 合并规则
 
-- 每任务一个 `task/<TASK-ID>` 分支和一个 Draft PR。
-- PR 使用 squash merge，一任务在 `main` 上形成一个提交。
+- 一次交付共用一个 `task/<TASK-ID>` 分支和一个 Draft PR，所有子任务一起 squash merge，在 `main` 上形成一个提交。
 - 任务分支不得 force push。需要同步 `main` 时使用合并提交，并在 PR 中说明；合并前重新运行检查。
 - 任务分支合并后由经理清理；不得删除 `main` 或其他任务分支。
 - PR 标题使用带 scope 的 Conventional Commits，并包含 `TASK-ID`。
-- PR 正文引用任务契约、Spec、交付目录、审批文件和实际验证结果。
+- PR 正文列出全部子任务，引用任务契约、Spec、交付目录、审批文件和实际验证结果。
 - 用户批准后进入快速合并路径：`publish-stage` 生成 `H2` → 等待四个必需 checks 全绿 →
   经理标记 Ready → `run-release-check` → `merge-delivery`。此路径不再夹带文档润色、测试优化或实现修改。
 
@@ -642,8 +623,7 @@ Linux 使用 `sha256sum <file>`。
 经理不得只读员工报告。每次验收至少检查：
 
 - 变更是否只落在 `allowed_paths`，是否触碰 `forbidden_paths`。
-- `git diff --stat` 是否超过任务包上限；超过 20 文件、3 个子系统或无法一句话说明交付时，
-  停止验收并拆分后续工作，不得继续在失控任务上加提交。
+- 逐项核对变更清单与 §3.1 的子任务上限，再用 `git diff --stat` 核对整个 PR 是否覆盖且仅覆盖约定范围。
 - 是否修改需求、设计、迁移、workflow、bridge 或其他角色产物。
 - 是否包含密钥、令牌、生产配置、调试后门或大体积生成物。
 - 实现是否与已确认需求和设计一致，是否有范围蔓延。
@@ -671,14 +651,14 @@ Linux 使用 `sha256sum <file>`。
 | --- | --- |
 | 需求不清晰或冲突 | 停止，PM 整理问题，经理请求用户澄清；不得自行假设 |
 | 技术方案与需求冲突 | TL 停止并报告；经理请求用户决定；不得改变业务优先级 |
-| Dev 发现方案不可行 | 停止并报告；经理分派 TL 修订方案并重新确认；不得自行改需求或扩大范围 |
+| Dev 发现方案不可行 | 停止并报告，Codex 回到 TL 阶段修订方案并重新确认，不得自行改需求或扩大范围 |
 | 代码审查不通过 | 经理分派 Dev 返工；TL 重新审查；相关审批按失效规则处理 |
 | 测试发现缺陷 | QA 记录缺陷；经理分派 Dev 修复；TL 重审、QA 重测；`release` 审批失效 |
 | CI 测试 flaky 或超时 | 先分类为测试确定性、环境或产品缺陷；修复确定性并连续复跑，禁止只 rerun、跳测试或放大 timeout |
 | 审批时 CI 未绿 | 不发送审批申请；回到 Dev/TL/QA 修复，确保审批绑定精确 head |
 | 员工预算在写证据前耗尽 | 同一 revision 恢复同一角色会话补证据；不得另开业务 revision 或降低证据要求 |
 | 范围蔓延 | 停止，拆出新 `TASK-ID`；不得夹带 |
-| bridge 不可用 | 停止分派，先修复 bridge；不得绕过 |
+| 分派所用的 bridge 不可用 | 停止相关分派，按 §6.4 修复后恢复 |
 | 合并前检查失败 | 禁止合并；回到相应阶段返工并重新验证 |
 | 合并命令非零但 PR 已合并 | 以 PR 状态为准补齐 bridge/manifest 记录，禁止重复 merge；记录 `merge_reconciliation` |
 | 收尾后状态读取异常 | 停止继续查询；使用清理前快照和 `delivery.json` 审计，并单独修复 bridge |
@@ -736,12 +716,12 @@ Linux 使用 `sha256sum <file>`。
   “预期未就绪失败”覆盖 `quality_gates` 尚未全部 `passed` 且不吞掉真实失败（N3）；
   §3.3 区分 Dev 维护 PR 标题/正文与经理独占 Draft→Ready（N4）。
 - [ ] 仓库分支保护已由经理在真实仓库执行 `protect-main`，管理员同样受约束。
-- [ ] 下一个任务按 `tasks.md` 的 `T03-xx` 切片执行，验证 1.5 人日/20 文件/60 分钟任务包上限有效。
+- [x] v1.3 统一按交付编号审批、创建 PR 和合并。Dev、QA 可分别委派。
+- [ ] 在 SPEC-04 剩余子任务中验证一次交付、一次合并的流程。
 - [ ] 修复 bridge 的 `cleanup-delivery` 后置状态读取缺陷，并补充回归测试。
 
 SPEC-03 证明完整链路可以执行，也暴露了“Spec 级超大任务、审批后才发现 flaky CI、
-证据冒烟后另开会话、收尾工具二次写状态”等问题。v1.2 规则立即生效；下一任务用于验证
-拆片和快速闭环效果，不能把 SPEC-03 的执行时间当作正常基线。
+证据冒烟后另开会话、收尾工具二次写状态”等问题。按子任务控制工作量，按完整交付核对验收覆盖。
 
 真实 GitHub 侧仍需确认分支保护已由经理执行 `protect-main`，四个必需 checks 实际生效。
 在真实分支保护生效前不得合并 PR，也不得宣称制度已完全自动化执行。

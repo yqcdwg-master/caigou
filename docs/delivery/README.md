@@ -18,10 +18,10 @@ docs/delivery/
     approvals.toml
 ```
 
-- 一个任务一个目录；目录名必须等于 `TASK-ID`。
+- 一次交付一个目录，目录名等于 `TASK-ID`。同一 Spec 的子任务共用一套产物和三个审批点，在实现、审查和测试报告中按子任务编号追踪结果。
 - 文件缺失表示该阶段未完成；不得用空文件冒充完成。
 - `manifest.toml`、`approvals.toml` 只能由经理维护。
-- 角色产物由对应员工在任务契约允许的路径内写入，经经理审查后生效。
+- 阶段产物由 Codex 或受派的 Dev、QA 员工按各自权限写入，经经理核验后生效。
 
 ## 产物用途与责任人
 
@@ -100,7 +100,7 @@ delivery_gate = "pending"
 | `DRAFT` | 任务契约和交付目录已创建 | 契约通过校验；三个 gate 为 `pending` | `REQUIREMENTS_APPROVED`、`BLOCKED`、`CANCELLED` |
 | `REQUIREMENTS_APPROVED` | 需求已获用户确认 | `requirements` gate 为 `approved` 且哈希匹配 | `DESIGN_APPROVED`、`BLOCKED`、`CANCELLED` |
 | `DESIGN_APPROVED` | 技术方案已获用户确认 | `design` gate 为 `approved` 且哈希匹配 | `IN_DEVELOPMENT`、`BLOCKED`、`CANCELLED` |
-| `IN_DEVELOPMENT` | Dev 正在实现 | Dev 契约已分派；`task/<TASK-ID>` 分支存在 | `IN_REVIEW`、`BLOCKED`、`REWORK`、`CANCELLED` |
+| `IN_DEVELOPMENT` | Dev 正在实现 | 已确认 Dev 工作范围，`task/<TASK-ID>` 分支存在 | `IN_REVIEW`、`BLOCKED`、`REWORK`、`CANCELLED` |
 | `IN_REVIEW` | TL 正在审查代码 | Draft PR 存在；实现和自测完成；经理已独立验证 | `IN_QA`、`REWORK`、`BLOCKED`、`CANCELLED` |
 | `IN_QA` | QA 正在测试和准备发布 | `code-review.md` 结论为 `PASS` | `RELEASE_APPROVED`、`REWORK`、`BLOCKED`、`CANCELLED` |
 | `RELEASE_APPROVED` | 用户已批准上线 | `release` gate 为 `approved`；绑定 `head_sha`；测试/发布产物哈希匹配 | `MERGED`、`REWORK`、`BLOCKED`、`CANCELLED` |
@@ -213,7 +213,7 @@ reason = ""
 
 ## PR 引用方式
 
-- 每任务一个 `task/<TASK-ID>` 分支和一个 Draft PR，目标分支为 `main`。
+- 经理为整次交付创建一个 `task/<TASK-ID>` 分支和一个 Draft PR，目标分支为 `main`。PR 正文列出全部子任务，完成后统一合并一次。
 - PR 标题使用带 scope 的 Conventional Commits，并包含 `TASK-ID`，例如 `feat(iam): add user export (T02-09)`。
 - PR 正文必须包含：
   - `Task: docs/tasks/<TASK-ID>-<slug>.md`
