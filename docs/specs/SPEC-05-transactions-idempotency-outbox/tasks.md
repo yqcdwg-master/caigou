@@ -10,7 +10,7 @@
 
 | ID | 任务 | 修改范围 | 验证方式 | 人日 | 状态 |
 | --- | --- | --- | --- | --- | --- |
-| T05-01 | 幂等键解析、仓储与依赖注入 | `platform/ops/idempotency/` 模型复用/仓储、`api/idempotency.py`、actor 与路径规范化、请求体 SHA-256、`400` 校验 | 单元测试：规范化、哈希、缺失/非法键；集成测试：占位与读取；API 测试：未认证不建记录 | 1.5 | TODO |
+| T05-01 | 幂等键解析、仓储与依赖注入 | `platform/ops/idempotency/` 模型复用/仓储、`api/idempotency.py`、actor 与路径规范化、请求体 SHA-256、`400` 校验 | 单元测试：规范化、哈希、缺失/非法键；集成测试：占位与读取；API 测试：未认证不建记录 | 1.5 | DONE |
 | T05-02 | 幂等状态机、响应快照与过期清理 | 完成/失败写入、响应状态与 JSON 快照、重放、`409 IDEMPOTENCY_KEY_REUSED`/`REQUEST_IN_PROGRESS`、24h 过期清理 | 同键同体重放、同键不同体、处理中重复、并发同键仅一条记录、过期清理；真实 PostgreSQL | 1.5 | TODO |
 | T05-03 | 事务边界、If-Match/ETag 与行锁辅助 | 统一会话/事务辅助、通用 `If-Match` 解析、`ETag` 输出、`VERSION_CONFLICT` 构造、`FOR UPDATE`/`SKIP LOCKED` 辅助 | 单元测试：解析与错误码；集成测试：并发累计行锁无丢失更新；API 测试：428/409 响应体 | 1.5 | TODO |
 | T05-04 | Outbox 写入、事件信封与处理器注册表 | `platform/ops/outbox/` 写入 API、事件信封与命名校验、同事务追加、处理器注册表 | 单元测试：信封与命名；集成测试：事务回滚不产生事件、提交后事件可见；重复注册拒绝 | 1.5 | TODO |
@@ -31,4 +31,5 @@
 
 | 日期 | 任务 | 结果 | 证据 | 备注 |
 | --- | --- | --- | --- | --- |
-| 2026-12-14 | 规格与立项 | 需求待确认 | 本 `spec.md`、`tasks.md` | 依赖 SPEC-00/04 已完成；等待 `确认需求` |
+| 2026-12-14 | 规格与立项 | 需求/方案已确认 | 本 `spec.md`、`tasks.md`、`docs/tasks/SPEC-05-01-transactions-idempotency-outbox.md` | 进入 Dev |
+| 2026-12-14 | T05-01 幂等键与依赖 | DONE | `docs/delivery/SPEC-05-01/implementation.md` | 单元 16、集成 4、API 5 通过；后端全量 285 passed/1 skipped；Ruff、mypy 通过 |
