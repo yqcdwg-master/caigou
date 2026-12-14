@@ -1,0 +1,30 @@
+schema_version = 1
+task_id = "SPEC-05-01"
+title = "事务、幂等与 Outbox 平台"
+spec = "SPEC-05-transactions-idempotency-outbox"
+status = "DRAFT"
+branch = "task/SPEC-05-01"
+base_branch = "main"
+pr_number = 0
+pr_url = ""
+head_sha = ""
+merged_commit = ""
+release_mode = "dry-run"
+created_at = "2026-12-14"
+updated_at = "2026-12-14T22:40:00+08:00"
+bridge_job_ids = []
+required_checks = ["backend", "frontend", "agent-bridge", "delivery-gate"]
+
+[artifacts]
+requirements = "requirements.md"
+design = "design.md"
+implementation = "implementation.md"
+code_review = "code-review.md"
+test_report = "test-report.md"
+release = "release.md"
+approvals = "approvals.toml"
+
+[quality_gates]
+code_review = "pending"
+tests = "pending"
+delivery_gate = "pending"

@@ -1,0 +1,38 @@
+schema_version = 1
+task_id = "SPEC-05-01"
+
+[[event]]
+gate = "requirements"
+action = "pending"
+at = "2026-12-14T22:40:00+08:00"
+by = "user"
+recorded_by = "manager"
+statement = ""
+artifacts = ["requirements.md"]
+artifact_sha256 = [""]
+commit_sha = ""
+reason = "等待用户确认需求"
+
+[[event]]
+gate = "design"
+action = "pending"
+at = "2026-12-14T22:40:00+08:00"
+by = "user"
+recorded_by = "manager"
+statement = ""
+artifacts = ["design.md"]
+artifact_sha256 = [""]
+commit_sha = ""
+reason = "等待用户确认技术方案"
+
+[[event]]
+gate = "release"
+action = "pending"
+at = "2026-12-14T22:40:00+08:00"
+by = "user"
+recorded_by = "manager"
+statement = ""
+artifacts = ["test-report.md", "release.md"]
+artifact_sha256 = ["", ""]
+commit_sha = ""
+reason = "等待用户批准上线"
