@@ -3,7 +3,7 @@
 | 项目 | 内容 |
 | --- | --- |
 | Spec 编号 | SPEC-03 |
-| 状态 | IN_PROGRESS |
+| 状态 | DONE（已合入 `main`：PR #6 `65ea514`） |
 | 负责人 | Codex（开发经理） |
 | 目标完成日 | 2026-12-19 |
 | 预计人日 | 8.5，必须小于等于 10 |
@@ -223,4 +223,10 @@ pnpm build
 - 后端：Ruff 通过，mypy 通过（33 个源文件）。
 - 前端：ESLint、TypeScript、17 个测试文件/104 个测试通过。
 
-实现完成后在本节追加实际命令、测试数量、迁移、接口和手工验收证据；不得用本基线代替最终证据。
+最终证据（2026-12-13，交付 `SPEC-03-01`，PR #6 `65ea514`）：
+
+- 后端：Ruff 通过，mypy 通过；全量 `pytest` 216 passed（含真实 PostgreSQL：迁移升级/回退、唯一/CHECK 约束、供应商导入幂等与并发、种子双跑）。
+- 前端：`pnpm lint`、`pnpm typecheck`、`pnpm test`、`pnpm build` 全部通过；26 个测试文件、156 个测试通过。
+- 迁移：真实 PostgreSQL 完成 `0003 → 0002 → 0003` 往返；`seed_base_data` 双跑幂等，生产环境拒绝执行。
+- 手工验收：供应商导入/重复导入、基础数据维护、汇率登记与权限门禁；证据见 [`docs/delivery/SPEC-03-01/test-report.md`](../../delivery/SPEC-03-01/test-report.md)、[`release.md`](../../delivery/SPEC-03-01/release.md)。
+- 遗留事项：前端测试确定性 flake 单独跟踪为 `T03-07`（`docs/tasks/T03-07-test-determinism.md`），不阻塞本 Spec 的功能验收；本 Spec 状态标记为 `DONE`。

@@ -1,0 +1,38 @@
+schema_version = 1
+task_id = "SPEC-05-01"
+
+[[event]]
+gate = "requirements"
+action = "approved"
+at = "2026-12-14T22:46:00+08:00"
+by = "user"
+recorded_by = "manager"
+statement = "确认需求"
+artifacts = ["requirements.md"]
+artifact_sha256 = ["d808aa68afe8a451565ba43229537ad0a2bccb81211b9cc653b9bea05a9d47c0"]
+commit_sha = "8da8fbd2eb4bad5ad5ec30d108e7fd1e7caff788"
+reason = "用户确认 SPEC-05-01 需求与验收标准"
+
+[[event]]
+gate = "design"
+action = "approved"
+at = "2026-12-14T22:52:00+08:00"
+by = "user"
+recorded_by = "manager"
+statement = "确认技术方案"
+artifacts = ["design.md"]
+artifact_sha256 = ["be022705ac8844b02beab8447ba4ace5b231d4af97d742d067b3d539631740a8"]
+commit_sha = "000149b2535893175efe82977d84494a78db7709"
+reason = "用户确认 SPEC-05-01 技术方案"
+
+[[event]]
+gate = "release"
+action = "pending"
+at = "2026-12-14T22:40:00+08:00"
+by = "user"
+recorded_by = "manager"
+statement = ""
+artifacts = ["test-report.md", "release.md"]
+artifact_sha256 = ["", ""]
+commit_sha = ""
+reason = "等待用户批准上线"
