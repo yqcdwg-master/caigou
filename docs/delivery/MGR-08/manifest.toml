@@ -1,0 +1,30 @@
+schema_version = 1
+task_id = "MGR-08"
+title = "按交付编号统一治理修订"
+spec = "MGR"
+status = "RELEASE_APPROVED"
+branch = "task/MGR-08"
+base_branch = "main"
+pr_number = 13
+pr_url = "https://github.com/yqcdwg-master/caigou/pull/13"
+head_sha = "032690493817677d37961db392dbe5efd590e020"
+merged_commit = ""
+release_mode = "dry-run"
+created_at = "2026-12-14"
+updated_at = "2026-12-14T22:07:47+08:00"
+bridge_job_ids = []
+required_checks = ["backend", "frontend", "agent-bridge", "delivery-gate"]
+
+[artifacts]
+requirements = "requirements.md"
+design = "design.md"
+implementation = "implementation.md"
+code_review = "code-review.md"
+test_report = "test-report.md"
+release = "release.md"
+approvals = "approvals.toml"
+
+[quality_gates]
+code_review = "passed"
+tests = "passed"
+delivery_gate = "passed"

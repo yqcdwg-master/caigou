@@ -1,0 +1,38 @@
+schema_version = 1
+task_id = "MGR-08"
+
+[[event]]
+gate = "requirements"
+action = "approved"
+at = "2026-12-14T22:07:47+08:00"
+by = "user"
+recorded_by = "manager"
+statement = "确认需求"
+artifacts = ["requirements.md"]
+artifact_sha256 = ["8cd531254b2406b8e722498a3dab3293f997a6646a0a9e9b43a4fa04a9e55c2d"]
+commit_sha = "032690493817677d37961db392dbe5efd590e020"
+reason = "用户确认 MGR-08 需求与验收标准"
+
+[[event]]
+gate = "design"
+action = "approved"
+at = "2026-12-14T22:07:47+08:00"
+by = "user"
+recorded_by = "manager"
+statement = "确认技术方案"
+artifacts = ["design.md"]
+artifact_sha256 = ["217a7dc2b9ba5316a921f323f0f1daa88f7ca7e0e9838e33bc5920276cc355fe"]
+commit_sha = "032690493817677d37961db392dbe5efd590e020"
+reason = "用户确认 MGR-08 技术方案"
+
+[[event]]
+gate = "release"
+action = "approved"
+at = "2026-12-14T22:07:47+08:00"
+by = "user"
+recorded_by = "manager"
+statement = "批准上线"
+artifacts = ["test-report.md", "release.md"]
+artifact_sha256 = ["9cbfc47a47b36919655d2d9e501425570c347f12791ece202b25f9f6f10200da", "625c1be1c37e0671f77a8ce2e0f2ed2fd58c20c7c5452ee3927631c3080cee41"]
+commit_sha = "032690493817677d37961db392dbe5efd590e020"
+reason = "用户指令：批准上线"

@@ -1,12 +1,12 @@
 # 任务契约目录
 
-本目录保存开发经理下发给 Claude Code 员工的任务契约。任务契约回答“谁在什么边界内做什么、如何验证”，不保存实现证据。实现、审查、测试和审批证据在 [`docs/delivery/<TASK-ID>/`](../delivery/README.md)。
+本目录保存每次交付的主契约，规定执行边界和验证方式。Codex 负责 PM 和 TL，可分别自行执行或委派 Dev、QA。实现、审查、测试和审批证据保存在 [`docs/delivery/<TASK-ID>/`](../delivery/README.md)。
 
 ## 文件命名
 
 - 文件名格式：`<TASK-ID>-<slug>.md`，例如 `T02-09-iam-export.md`、`MGR-01-four-role-governance.md`。
 - `TASK-ID` 使用大写字母、数字和连字符，格式为 `<前缀>-<两位以上序号>`，例如 `T02-09`、`MGR-01`。
-- 一个 `TASK-ID` 只对应一个任务，不得复用。返工通过提升 `revision` 并保留 Git 历史，不新建同 ID 文件。
+- 一个 `TASK-ID` 唯一标识一次交付。每个 Spec 默认一份主契约，正文列出全部子任务、依赖和验证方式。`docs/tasks/<TASK-ID>-*.md` 必须恰好匹配一个文件。
 - 本目录已有的 `T01-*`、`T02-*`、`ASSIGN-*` 是历史任务包；新任务必须使用 [`_TEMPLATE.md`](_TEMPLATE.md)。`MGR-01` 为治理启动任务，保留原始任务包格式。
 
 ## 模板与元数据
@@ -54,10 +54,10 @@
 | --- | --- | --- | --- |
 | PM | `docs/delivery/<TASK-ID>/requirements.md` | 代码、设计、其他角色产物、`manifest.toml`、`approvals.toml` | `requirements.md` |
 | TL | `docs/delivery/<TASK-ID>/design.md`、`code-review.md` | 产品代码、需求、其他角色产物、`manifest.toml`、`approvals.toml` | `design.md`、`code-review.md` |
-| Dev | 已批准方案内的产品代码、单元测试、`docs/delivery/<TASK-ID>/implementation.md` | 需求、设计、其他角色产物、`manifest.toml`、`approvals.toml`、`main` | `implementation.md`、`task/<TASK-ID>` 分支与 Draft PR |
+| Dev | 已批准方案内的产品代码、单元测试、`docs/delivery/<TASK-ID>/implementation.md` | 需求、设计、其他角色产物、`manifest.toml`、`approvals.toml`、`main` | `implementation.md`、实现与单元测试 |
 | QA | 测试代码与 fixtures、`docs/delivery/<TASK-ID>/test-report.md`、`release.md` | 生产代码、需求、设计、其他角色产物、`manifest.toml`、`approvals.toml`、上线决定 | `test-report.md`、`release.md` |
 
-QA 可以新增或修改测试代码和测试 fixtures，但不得改变生产行为；若测试需要改生产代码，必须退回 Dev 并由经理创建返工契约。
+QA 可以新增或修改测试代码和 fixtures。需要改生产代码时退回 Dev，在同一交付内返工、复审和重测。
 
 ## 创建与分派流程
 
@@ -66,15 +66,15 @@ QA 可以新增或修改测试代码和测试 fixtures，但不得改变生产�
 3. 默认禁止 `.github/`、`tools/agent_bridge/`、`.agent-bridge/`、其他角色产物和 `manifest.toml`/`approvals.toml`；确需放开时由经理显式写明理由。
 4. 用 `tomllib` 校验元数据语法，并检查角色枚举、路径语义、依赖是否存在。
 5. 创建 `docs/delivery/<TASK-ID>/manifest.toml`（状态 `DRAFT`）和 `approvals.toml`（三个 gate 均为 `pending`）；这两个文件只能由经理维护。
-6. 确认 bridge 可用；按 [`tools/agent_bridge/README.md`](../../tools/agent_bridge/README.md) 提交任务，`allowed_tools` 来自元数据，禁止额外扩权。
-7. 记录 bridge job ID 到 `manifest.toml` 的 `bridge_job_ids`。
-8. 员工报告完成后，经理必须独立检查 diff、运行 `verification` 并核对交付产物；bridge 状态 `SUCCEEDED` 不等于验收通过。
+6. 经理创建并维护唯一的交付分支和 Draft PR。子任务与各阶段复用同一 `TASK-ID`。按经理手册完成 PM、TL 和相应用户审批后开始 Dev，TL 审查通过后才可开始 QA。
+7. 如通过 [bridge](../../tools/agent_bridge/README.md) 分派，按阶段和子任务限定 `role`、`phase`、路径、工具和验证命令。可把单次分派文件放在 `.agent-bridge/assignments/`，沿用主契约的 `task_id` 并遵守上表边界。分派文件不入库。实际 job ID 记入 `manifest.toml` 的 `bridge_job_ids`。
+8. 经理独立检查 diff、运行 `verification` 并核对交付产物。主契约的 `verification` 必须覆盖全部子任务和集成回归。
 
 ## 契约变更
 
 - 范围、角色、依赖、允许路径或验证命令发生变化时，提升 `revision` 并更新 `updated_at`，在任务包或交付目录记录原因。
 - 不得静默修改已分派的契约。需要扩大范围时先停止任务，由经理评估后重新分派。
-- 角色变更必须新建 `TASK-ID`；不得在同一契约内把 PM 改为 TL，也不得让一个角色继承另一个角色的决定。
+- 正常阶段交接无需改写主契约或新建 `TASK-ID`。不同阶段分别授权，不继承其他角色的权限。
 
 ## 与 Spec、交付的关系
 
@@ -87,4 +87,4 @@ QA 可以新增或修改测试代码和测试 fixtures，但不得改变生产�
 
 - 禁止在任务契约中写入真实令牌、生产密钥、生产数据库连接或客户敏感数据。
 - 禁止授予 `main` 直接推送、force push、merge 或删除分支的权限。
-- 禁止绕过 bridge 直接实现产品代码；bridge 不可用时先停止分派并修复 bridge。
+- 禁止员工创建或合并 PR。启用 bridge 分派后如遇故障，暂停相关分派并先修复。
